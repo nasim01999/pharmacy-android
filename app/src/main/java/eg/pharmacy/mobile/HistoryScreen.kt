@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 @Composable
-fun HistoryScreen(session: SessionViewModel, invoices: InvoicesViewModel) {
+fun HistoryScreen(session: SessionViewModel, invoices: InvoicesViewModel, today: TodayViewModel) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val haptics = rememberHaptics()
@@ -54,12 +54,14 @@ fun HistoryScreen(session: SessionViewModel, invoices: InvoicesViewModel) {
         scope.launch {
             if (quiet) refreshing = true
             invoices.loadHistory(api, quiet)
+            session.probe()
             refreshing = false
         }
     }
 
+    // كل ما التاب يظهر بنحدّث، عشان علامة «تم الطباعة» تبقى صح
     LaunchedEffect(Unit) {
-        if (invoices.historyState == LoadState.Idle) load(false)
+        load(invoices.historyState != LoadState.Idle)
     }
 
     fun printItem(item: HistoryItem) {
@@ -67,10 +69,11 @@ fun HistoryScreen(session: SessionViewModel, invoices: InvoicesViewModel) {
         scope.launch {
             busyNumber = item.number
             try {
-                val message = api.printInvoice(item.number, "A4")
+                val message = api.printInvoice(item.number, today.size)
                 noteKind = BannerKind.OK
                 note = "فاتورة ${item.number}: $message"
                 haptics.success()
+                invoices.loadHistory(api, quiet = true)
             } catch (e: Exception) {
                 noteKind = BannerKind.BAD
                 note = session.message(e)
@@ -105,7 +108,10 @@ fun HistoryScreen(session: SessionViewModel, invoices: InvoicesViewModel) {
         ScreenHeader(
             title = "السجل",
             subtitle = session.pharmacy,
-            trailing = { HeaderIcon(Icons.Filled.Refresh, size = 20) { load(true) } }
+            trailing = {
+                ConnectionDot(session) { load(true) }
+                HeaderIcon(Icons.Filled.Refresh, size = 20) { load(true) }
+            }
         )
         Box(Modifier.weight(1f)) {
             RefreshBox(refreshing = refreshing, onRefresh = { load(true) }) {
@@ -116,6 +122,14 @@ fun HistoryScreen(session: SessionViewModel, invoices: InvoicesViewModel) {
                 ) {
                     note?.let { text ->
                         item { Banner(noteKind, text) }
+                    }
+                    if (invoices.history.isNotEmpty()) {
+                        item {
+                            Text(
+                                "آخر ${InvoicesViewModel.HISTORY_LIMIT} فاتورة · الظاهر ${invoices.history.size}",
+                                style = txt(11f, FontWeight.SemiBold, Ph.muted)
+                            )
+                        }
                     }
                     when (val state = invoices.historyState) {
                         is LoadState.Failed -> item {

@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,10 +45,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -69,8 +74,10 @@ fun TodayScreen(
         val apiError = e as? ApiException
         when {
             apiError == null -> generic
+            // الكود بقى غلط: نرجّعه لشاشة الاتصال
+            apiError.isUnauthorized -> session.message(e)
             apiError.code == "not_found" || (apiError.status == 404 && apiError.code.isEmpty()) ->
-                "شاشة اليوم محتاجة نسخة 1.0.39 أو أحدث من البرنامج على الكمبيوتر."
+                "شاشة اليوم محتاجة نسخة أحدث من البرنامج على الكمبيوتر (آخر نسخة ${Format.PC_VERSION})."
             apiError.message.isEmpty() -> generic
             else -> apiError.message
         }
@@ -81,12 +88,25 @@ fun TodayScreen(
         scope.launch {
             if (quiet) refreshing = true
             today.load(api, quiet = quiet, messageFor = messageFor)
+            session.probe()
             refreshing = false
         }
     }
 
     LaunchedEffect(Unit) {
+        today.size = session.paperSize
         if (today.state == LoadState.Idle) load(false)
+    }
+
+    // تحديث تلقائي كل ١٠ ثواني طول ما الشاشة دي هي الظاهرة
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(10_000)
+            val api = session.api ?: continue
+            if (today.printing) continue
+            today.load(api, quiet = true, messageFor = messageFor)
+            session.probe()
+        }
     }
 
     Column(Modifier.fillMaxSize().background(Ph.bg)) {
@@ -94,6 +114,8 @@ fun TodayScreen(
             title = "اليوم",
             subtitle = session.pharmacy,
             leading = {
+                ConnectionDot(session) { load(true) }
+                Spacer(Modifier.width(2.dp))
                 HeaderIcon(Icons.Filled.Settings, onClick = { showSettings = true })
                 Spacer(Modifier.width(6.dp))
                 Row(
@@ -131,6 +153,21 @@ fun TodayScreen(
                     }) }
 
                     val data = today.data
+                    if (data != null && today.state is LoadState.Failed) {
+                        val failed = today.state as LoadState.Failed
+                        item {
+                            Column {
+                                Banner(
+                                    BannerKind.WARN,
+                                    "آخر تحديث ناجح: ${Format.clock(today.lastGoodAt)}. الأرقام اللي تحت من الوقت ده، ومش متأكدين من اللي حصل بعديه."
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Banner(BannerKind.BAD, failed.message)
+                                Spacer(Modifier.height(8.dp))
+                                SoftButton(text = "جرّب تاني", height = 44) { load(false) }
+                            }
+                        }
+                    }
                     if (data == null) {
                         val state = today.state
                         if (state is LoadState.Failed) {
@@ -148,7 +185,7 @@ fun TodayScreen(
                         }
                     } else {
                         item { SummaryCard(data) }
-                        if (today.isToday && !data.watch.on) item { WatchCard(data) }
+                        if (today.isToday && data.hasWatch && !data.watch.on) item { WatchCard(data) }
                         if (today.isToday && data.problems.isNotEmpty()) item { ProblemsCard(data.problems) }
                         if (today.isToday && data.unknown.isNotEmpty()) item { UnknownCard(data.unknown) }
                         if (today.isToday && data.reviewCount > 0) item { ReviewCard(data.reviewCount) }
@@ -192,6 +229,15 @@ fun TodayScreen(
                         today.printSelected(api, messageFor)
                         if (today.result != null) haptics.success() else if (today.printError != null) haptics.error()
                     }
+                },
+                onPrintRest = {
+                    val api = session.api ?: return@PrintBar
+                    haptics.tap()
+                    today.selectUnprinted()
+                    scope.launch {
+                        today.printSelected(api, messageFor)
+                        if (today.result != null) haptics.success() else if (today.printError != null) haptics.error()
+                    }
                 }
             )
         }
@@ -209,6 +255,7 @@ fun TodayScreen(
             },
             onPick = { picked ->
                 today.size = picked
+                session.savePaperSize(picked)
                 showSizeMenu = false
             },
             onDismiss = { showSizeMenu = false }
@@ -216,13 +263,17 @@ fun TodayScreen(
     }
 
     today.result?.let { result ->
-        PrintResultSheet(result) { today.result = null }
+        PrintResultSheet(result) {
+            today.result = null
+            today.clearSelection()
+        }
     }
 
     if (showDays) {
         DaysSheet(
             days = today.days,
             selected = today.day,
+            todayDate = today.data?.date ?: "",
             onPick = { picked ->
                 showDays = false
                 val api = session.api ?: return@DaysSheet
@@ -301,12 +352,7 @@ private fun SummaryCard(data: TodayData) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.Top) {
-                Metric("${data.count}", "فاتورة اتحوّلت", Modifier.weight(1f))
-                Box(Modifier.width(1.dp).height(38.dp).background(Ph.line).padding(horizontal = 12.dp))
-                Spacer(Modifier.width(24.dp))
-                Metric("${Format.money(data.total)} ج", "الإجمالي", Modifier.weight(1f))
-            }
+            Metric("${data.count}", "فاتورة اتحوّلت")
             if (data.heldCount > 0) {
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -553,21 +599,17 @@ private fun TodayInvoiceRow(
                     )
                 }
                 Spacer(Modifier.height(5.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (invoice.patient.isEmpty()) "بدون اسم" else invoice.patient,
-                        style = txt(14f, FontWeight.Bold, if (invoice.patient.isEmpty() || invoice.printed) Ph.muted else Ph.ink),
-                        maxLines = 1
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    when {
-                        invoice.review.isNotEmpty() -> Tag("راجع")
-                        invoice.held -> Tag("محتجز", Ph.bad)
-                        invoice.printed && invoice.changedAfterPrint -> Tag("تم الطباعة · اتعدّلت", Ph.warn, showCheck = true)
-                        invoice.printed -> Tag(invoice.printedTag, Ph.good, showCheck = true)
-                        invoice.editedAt.isNotEmpty() -> Tag("اتعدّلت", Ph.warn)
-                        invoice.auto -> Tag("تلقائي", Ph.accent)
-                    }
+                Text(
+                    if (invoice.patient.isEmpty()) "بدون اسم" else invoice.patient,
+                    style = txt(14f, FontWeight.Bold, if (invoice.patient.isEmpty() || invoice.printed) Ph.muted else Ph.ink),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                val tags = invoiceTags(invoice)
+                if (tags.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    InvoiceTags(tags)
                 }
                 if (invoice.companyLine.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
@@ -581,7 +623,12 @@ private fun TodayInvoiceRow(
 // MARK: - شريط الطباعة
 
 @Composable
-private fun PrintBar(today: TodayViewModel, onPickSize: () -> Unit, onPrint: () -> Unit) {
+private fun PrintBar(
+    today: TodayViewModel,
+    onPickSize: () -> Unit,
+    onPrint: () -> Unit,
+    onPrintRest: () -> Unit
+) {
     Column(Modifier.fillMaxWidth().background(Ph.bg)) {
         DividerLine()
         Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
@@ -607,17 +654,32 @@ private fun PrintBar(today: TodayViewModel, onPickSize: () -> Unit, onPrint: () 
                 }
             }
             Spacer(Modifier.height(8.dp))
-            PrimaryButton(
-                text = when {
-                    today.printing -> "ببعت للطابعة..."
-                    today.selectedCount == 0 -> "اطبع المحدد"
-                    else -> "اطبع المحدد (${today.selectedCount})"
-                },
-                enabled = today.selectedCount > 0 && !today.printing,
-                loading = today.printing,
-                icon = PhIcons.printer,
-                onClick = onPrint
-            )
+            Row {
+                Box(Modifier.weight(1f)) {
+                    PrimaryButton(
+                        text = when {
+                            today.printing -> "ببعت للطابعة..."
+                            today.selectedCount == 0 -> "اطبع المحدد"
+                            else -> "اطبع المحدد (${today.selectedCount})"
+                        },
+                        enabled = today.selectedCount > 0 && !today.printing,
+                        loading = today.printing,
+                        icon = PhIcons.printer,
+                        onClick = onPrint
+                    )
+                }
+                if (today.unprintedVisibleCount > 0) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f)) {
+                        SoftButton(
+                            text = "اطبع اللي لسه (${today.unprintedVisibleCount})",
+                            enabled = !today.printing,
+                            icon = PhIcons.printer,
+                            onClick = onPrintRest
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -699,7 +761,13 @@ private fun numbersText(numbers: List<Int>): String = numbers.joinToString(" · 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DaysSheet(days: List<DaySummary>, selected: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+fun DaysSheet(
+    days: List<DaySummary>,
+    selected: String,
+    todayDate: String,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = Ph.bg) {
         Column(Modifier.fillMaxWidth()) {
@@ -717,7 +785,8 @@ fun DaysSheet(days: List<DaySummary>, selected: String, onPick: (String) -> Unit
                     Spacer(Modifier.height(8.dp))
                 }
                 days.forEach { day ->
-                    val picked = if (selected.isEmpty()) day.date == days.firstOrNull()?.date else day.date == selected
+                    // علامة الصح على اليوم اللي معروض فعلاً، مش على أول يوم في القايمة
+                    val picked = if (selected.isEmpty()) day.date == todayDate else day.date == selected
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -753,5 +822,32 @@ fun DaysSheet(days: List<DaySummary>, selected: String, onPick: (String) -> Unit
                 }
             }
         }
+    }
+}
+
+// MARK: - تاجات صف الفاتورة (بتلف على السطر لو المساحة ضيقة)
+
+private data class RowTag(val text: String, val color: Color, val check: Boolean)
+
+private fun invoiceTags(invoice: TodayInvoice): List<RowTag> {
+    val tags = ArrayList<RowTag>()
+    if (invoice.review.isNotEmpty()) tags.add(RowTag("راجع", Ph.warn, false))
+    when {
+        invoice.held -> tags.add(RowTag("محتجز", Ph.bad, false))
+        invoice.printed && invoice.changedAfterPrint -> tags.add(RowTag("تم الطباعة · اتعدّلت", Ph.warn, true))
+        invoice.printed -> tags.add(RowTag(invoice.printedTag, Ph.good, true))
+        else -> {
+            if (invoice.editedAt.isNotEmpty()) tags.add(RowTag("اتعدّلت", Ph.warn, false))
+            if (invoice.auto) tags.add(RowTag("تلقائي", Ph.accent, false))
+        }
+    }
+    return tags
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InvoiceTags(tags: List<RowTag>) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        tags.forEach { Tag(it.text, it.color, showCheck = it.check) }
     }
 }

@@ -10,6 +10,24 @@ import java.util.Locale
  */
 object Format {
 
+    /** آخر نسخة من البرنامج على الكمبيوتر. رسايل الأخطاء بتشاور عليها. */
+    const val PC_VERSION = "1.0.43"
+
+    /** بيشيل علامات الاتجاه (LRM/RLM) اللي بتيجي في نصوص السيرفر */
+    fun cleanText(raw: String): String {
+        val sb = StringBuilder()
+        for (ch in raw) {
+            val v = ch.code
+            if (v == 0x200E || v == 0x200F || v == 0x061C || v in 0x202A..0x202E || v in 0x2066..0x2069) continue
+            sb.append(ch)
+        }
+        return sb.toString()
+    }
+
+    /** كمية مركّبة زي «2/1» (علبة/وحدة) مش رقم واحد */
+    fun isCompoundQty(raw: String): Boolean =
+        Regex("^\\s*\\d+\\s*/\\s*\\d+\\s*$").matches(cleanText(raw))
+
     fun number(raw: String): Double {
         val sb = StringBuilder()
         for (ch in raw.trim()) {
@@ -99,34 +117,55 @@ object Format {
         return base to ""
     }
 
-    /** «2026-12-25 18:22:05» -> «18:22» (للتاجات القصيرة) */
+    /** «2026-12-25 18:22:05» أو «25/12/2026 18:22» -> «18:22» (للتاجات القصيرة) */
     fun clock(raw: String): String {
-        val text = raw.trim()
+        val text = cleanText(raw).trim()
         if (text.isEmpty()) return ""
-        val parts = text.split(" ")
+        val parts = text.split(" ").filter { it.isNotEmpty() }
         val time = if (parts.size >= 2) parts[1] else parts[0]
         val bits = time.split(":")
-        if (bits.size < 2) return time
-        return "${bits[0]}:${bits[1]}"
+        if (bits.size < 2) return ""
+        return bits[0].trim() + ":" + bits[1].trim()
     }
 
-    /** «2026-12-25 18:40» -> «25/12 · 6:40 م» */
-    fun shortTime(raw: String): String {
-        val parts = raw.split(" ")
-        if (parts.size != 2) return raw
-        val dateBits = parts[0].split("-")
-        val timeBits = parts[1].split(":")
-        if (dateBits.size != 3 || timeBits.size < 2) return raw
-        val hour = timeBits[0].toIntOrNull() ?: return raw
-        val minute = timeBits[1].toIntOrNull() ?: return raw
+    private fun hourMinute(time: String): String? {
+        val bits = time.split(":")
+        if (bits.size < 2) return null
+        val hour = bits[0].trim().toIntOrNull() ?: return null
+        val minute = bits[1].trim().take(2).toIntOrNull() ?: return null
         val suffix = if (hour < 12) "ص" else "م"
         val h12 = if (hour % 12 == 0) 12 else hour % 12
-        return "${dateBits[2]}/${dateBits[1]} · $h12:${String.format(Locale.US, "%02d", minute)} $suffix"
+        return "$h12:" + String.format(Locale.US, "%02d", minute) + " " + suffix
+    }
+
+    /** بيقبل «2026-12-25 18:40» و«25/12/2026 18:40» -> «25/12 · 6:40 م» */
+    fun shortTime(raw: String): String {
+        val text = cleanText(raw).trim()
+        if (text.isEmpty()) return raw
+        val parts = text.split(" ", "T").filter { it.isNotEmpty() }
+        if (parts.size < 2) return text
+        val date = parts[0]
+        val hm = hourMinute(parts[1]) ?: return text
+        val slash = date.split("/")
+        if (slash.size == 3) return "${slash[0].trim()}/${slash[1].trim()} · $hm"
+        val dash = date.split("-")
+        if (dash.size == 3) return "${dash[2].trim()}/${dash[1].trim()} · $hm"
+        return text
+    }
+
+    /** النهاردة بصيغة ISO زي ما السيرفر بيستخدمها */
+    fun nowStamp(): String {
+        val cal = Calendar.getInstance()
+        return String.format(
+            Locale.US, "%04d-%02d-%02d %02d:%02d",
+            cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH),
+            cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE)
+        )
     }
 
     /** «2026-12-24» -> «النهاردة» / «امبارح» / «الأربعاء 24 ديسمبر» */
     fun dayLabel(raw: String): String {
-        val text = raw.trim()
+        val text = cleanText(raw).trim()
         val parts = text.split("-")
         if (parts.size != 3) return text
         val year = parts[0].toIntOrNull() ?: return text

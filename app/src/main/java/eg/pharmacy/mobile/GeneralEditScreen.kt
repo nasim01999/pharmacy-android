@@ -39,6 +39,7 @@ fun GeneralEditScreen(
     ticketID: Int,
     session: SessionViewModel,
     invoices: InvoicesViewModel,
+    today: TodayViewModel,
     onBack: () -> Unit,
     onDone: (Int) -> Unit
 ) {
@@ -91,6 +92,10 @@ fun GeneralEditScreen(
                 alertText = "فيه صنف من غير سعر: $name"
                 return
             }
+            if (!Format.isCompoundQty(row.qty) && !(Format.number(row.qty) > 0)) {
+                alertText = "الكمية لازم تكون أكبر من صفر: $name"
+                return
+            }
             payload.add(row)
         }
         if (payload.isEmpty()) {
@@ -113,6 +118,9 @@ fun GeneralEditScreen(
                 invoices.invalidate(ticketID)
                 busy = false
                 haptics.success()
+                // الفاتورة الجديدة لازم تبان في اليوم وفي قايمة المذكرات
+                invoices.loadMemos(api, quiet = true)
+                today.load(api, quiet = true) { err -> session.message(err) }
                 onDone(made.number)
             } catch (e: Exception) {
                 busy = false

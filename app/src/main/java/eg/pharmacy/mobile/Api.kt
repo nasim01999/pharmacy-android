@@ -18,7 +18,8 @@ class ApiException(
     val code: String,
     override val message: String,
     val fields: List<EditProblem> = emptyList(),
-    val payload: JSONObject? = null
+    val payload: JSONObject? = null,
+    val timedOut: Boolean = false
 ) : Exception(message) {
     val isUnauthorized: Boolean get() = status == 401
     val isThrottled: Boolean get() = status == 429
@@ -94,7 +95,7 @@ class ApiClient(
             status = pair.first
             text = pair.second
         } catch (e: SocketTimeoutException) {
-            throw ApiException(0, "unreachable", networkMessage(e))
+            throw ApiException(0, "unreachable", networkMessage(e), timedOut = true)
         } catch (e: IOException) {
             throw ApiException(0, "unreachable", networkMessage(e))
         } catch (e: Exception) {

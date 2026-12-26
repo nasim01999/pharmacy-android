@@ -145,7 +145,7 @@ private fun MainTabs(
                     )
                 }
                 composable("history") {
-                    HistoryScreen(session, invoices)
+                    HistoryScreen(session, invoices, today)
                 }
                 composable(
                     route = "ticket/{id}",
@@ -169,6 +169,7 @@ private fun MainTabs(
                         ticketID = id,
                         session = session,
                         invoices = invoices,
+                        today = today,
                         onBack = { nav.popBackStack() },
                         onDone = { number ->
                             nav.navigate("done/$number") {
@@ -186,6 +187,7 @@ private fun MainTabs(
                         number = number,
                         session = session,
                         invoices = invoices,
+                        today = today,
                         onBackToList = { nav.popBackStack("memos", inclusive = false) }
                     )
                 }

@@ -103,7 +103,7 @@ fun TodayInvoiceScreen(
             note = null
             savedNote = null
             try {
-                val message = api.printInvoice(number, "A4")
+                val message = api.printInvoice(number, today.size)
                 noteKind = BannerKind.OK
                 note = message
                 haptics.success()
@@ -320,7 +320,7 @@ private fun UnheldCard(busy: Boolean, onPrint: () -> Unit) {
             Text("اتشالت الحجز، بقت جاهزة للطباعة", style = txt(13.5f, FontWeight.Black, Ph.good))
             Spacer(Modifier.height(8.dp))
             SoftButton(
-                text = "اطبعها دلوقتي (A4)",
+                text = "اطبعها دلوقتي",
                 height = 44,
                 loading = busy,
                 enabled = !busy,
@@ -344,7 +344,7 @@ private fun ReprintCard(busy: Boolean, onPrint: () -> Unit) {
             Text("الورقة اللي طلعت قبل التعديل مش فيها التغيير.", style = txt(12f, FontWeight.Normal, Ph.ink))
             Spacer(Modifier.height(8.dp))
             SoftButton(
-                text = "اطبعها تاني (A4)",
+                text = "اطبعها تاني",
                 height = 44,
                 loading = busy,
                 enabled = !busy,

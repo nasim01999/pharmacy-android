@@ -42,6 +42,26 @@ object Json {
         else -> false
     }
 
+    /** null لما الحقل مش موجود خالص، عشان مانخمّنش false/0 من الفراغ */
+    fun boolOrNull(v: Any?): Boolean? = when (v) {
+        null, JSONObject.NULL -> null
+        is Boolean -> v
+        is Number -> v.toInt() != 0
+        is String -> when {
+            v == "1" || v.equals("true", ignoreCase = true) -> true
+            v == "0" || v.equals("false", ignoreCase = true) -> false
+            else -> null
+        }
+        else -> null
+    }
+
+    fun intOrNull(v: Any?): Int? = when (v) {
+        null, JSONObject.NULL -> null
+        is Number -> v.toInt()
+        is String -> if (v.isBlank()) null else Format.number(v).toInt()
+        else -> null
+    }
+
     fun strList(v: Any?): List<String> = when (v) {
         is JSONArray -> (0 until v.length()).map { str(v.opt(it)) }.filter { it.isNotEmpty() }
         is String -> if (v.isEmpty()) emptyList() else listOf(v)

@@ -66,7 +66,7 @@ fun MemosScreen(
 
     var selecting by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    var batchSize by remember { mutableStateOf("A5_ON_A4") }
+    var batchSize by remember { mutableStateOf(session.batchSize) }
     var showSizeMenu by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
     var batchError by remember { mutableStateOf<String?>(null) }
@@ -78,6 +78,7 @@ fun MemosScreen(
             if (quiet) refreshing = true
             invoices.loadMemos(api, quiet)
             if (invoices.accounts.isEmpty()) invoices.loadAccounts(api)
+            session.probe()
             refreshing = false
         }
     }
@@ -118,7 +119,12 @@ fun MemosScreen(
             } catch (e: Exception) {
                 running = false
                 haptics.error()
-                batchError = session.message(e)
+                val text = session.message(e)
+                batchError = "$text راجع علامات «تم الطباعة» / «اتعملت» على المذكرات قبل ما تجرّب تاني."
+                // بنعيد تحميل المذكرات واليوم عشان نعرف إيه اللي اتعمل فعلاً وإيه اللي لأ
+                invoices.loadMemos(api, quiet = true)
+                invoices.loadAccounts(api)
+                today.load(api, quiet = true) { err -> session.message(err) }
             }
         }
     }
@@ -143,6 +149,7 @@ fun MemosScreen(
                             .padding(horizontal = 8.dp, vertical = 6.dp)
                     )
                 }
+                ConnectionDot(session) { load(true) }
                 HeaderIcon(Icons.Filled.Refresh, size = 20) { load(true) }
             }
         )
@@ -155,6 +162,28 @@ fun MemosScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item { SearchBar(search) { search = it } }
+                    val converted = invoices.memos.filter { !it.printed && it.invoiceNumber > 0 }
+                    if (selecting && picked.isNotEmpty()) {
+                        val risky = converted.filter { picked.contains(it.id) }
+                        if (risky.isNotEmpty()) {
+                            item {
+                                Banner(
+                                    BannerKind.WARN,
+                                    "منهم ${risky.size} مذكرة معمول لها فاتورة قبل كده: " +
+                                        risky.take(4).joinToString(" · ") { "#${it.invoiceNumber}" } +
+                                        ". لو حوّلتهم تاني هتتعمل فاتورة جديدة."
+                                )
+                            }
+                        }
+                    }
+                    if (invoices.memos.isNotEmpty()) {
+                        item {
+                            Text(
+                                "آخر ${InvoicesViewModel.MEMOS_LIMIT} مذكرة · الظاهر ${invoices.memos.size}",
+                                style = txt(11f, FontWeight.SemiBold, Ph.muted)
+                            )
+                        }
+                    }
                     if (invoices.accounts.isNotEmpty()) {
                         item { AccountChips(invoices) { load(true) } }
                     }
@@ -221,7 +250,7 @@ fun MemosScreen(
                         Spacer(Modifier.width(10.dp))
                         val allPicked = invoices.memos.isNotEmpty() && invoices.memos.all { picked.contains(it.id) }
                         Text(
-                            if (allPicked) "إلغاء التحديد" else "تحديد الكل",
+                            if (allPicked) "إلغاء التحديد" else "تحديد الكل (${invoices.memos.size})",
                             style = txt(12f, FontWeight.Bold, Ph.accent),
                             modifier = Modifier.clickable {
                                 picked = if (allPicked) emptySet() else invoices.memos.map { it.id }.toSet()
@@ -266,6 +295,7 @@ fun MemosScreen(
             },
             onPick = { pickedSize ->
                 batchSize = pickedSize
+                session.saveBatchSize(pickedSize)
                 showSizeMenu = false
             },
             onDismiss = { showSizeMenu = false }
@@ -379,6 +409,9 @@ private fun MemoCard(memo: Memo) {
                 Spacer(Modifier.weight(1f))
                 if (memo.printed) {
                     Tag("تم الطباعة", Ph.good, showCheck = true)
+                    Spacer(Modifier.width(6.dp))
+                } else if (memo.invoiceNumber > 0) {
+                    Tag("اتعملت #${memo.invoiceNumber}", Ph.accent)
                     Spacer(Modifier.width(6.dp))
                 }
                 Text("${Format.money(memo.net)} ج", style = txt(15f, FontWeight.Black, Ph.accent), maxLines = 1)

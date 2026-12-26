@@ -89,12 +89,32 @@ fun EditInvoiceScreen(
 
     fun validate(): List<EditProblem> {
         val found = ArrayList<EditProblem>()
-        if (patient.trim().isEmpty()) found.add(EditProblem(0, "patient", "اسم المريض مطلوب"))
+        val originalPatient = original?.patient?.trim() ?: ""
+        // الاسم مطلوب بس لو اتغيّر أو كان موجود أصلاً (مش بنمنع تعديل الأصناف لو الاسم فاضي)
+        if (patient.trim().isEmpty() && (patientChanged || originalPatient.isNotEmpty())) {
+            found.add(EditProblem(0, "patient", "اسم المريض مطلوب"))
+        }
         if (filledRows.isEmpty()) found.add(EditProblem(0, "items", "الفاتورة لازم يكون فيها صنف واحد على الأقل"))
+        val originalRows = original?.items?.map { GeneralRow.fromItem(it) } ?: emptyList()
         filledRows.forEachIndexed { index, row ->
             val rowNumber = index + 1
             if (row.name.trim().isEmpty()) found.add(EditProblem(rowNumber, "name", "اكتب اسم الصنف"))
-            if (!(Format.number(row.qty) > 0)) found.add(EditProblem(rowNumber, "qty", "الكمية لازم تكون أكبر من صفر"))
+            val before = originalRows.getOrNull(index)
+            val qtyChanged = before == null || before.qty.trim() != row.qty.trim()
+            if (Format.isCompoundQty(row.qty)) {
+                // «2/1» مش رقم واحد: نسيبها زي ما الكمبيوتر فهمها، ومش بنسمح نغيّرها لكمية مركّبة جديدة
+                if (qtyChanged) {
+                    found.add(
+                        EditProblem(
+                            rowNumber,
+                            "qty",
+                            "الكمية «${row.qty}» مش رقم واحد. اكتب رقم (مثال 2) أو سيبها زي ما هي."
+                        )
+                    )
+                }
+            } else if (!(Format.number(row.qty) > 0)) {
+                found.add(EditProblem(rowNumber, "qty", "الكمية لازم تكون أكبر من صفر"))
+            }
             if (!(Format.number(row.price) > 0)) found.add(EditProblem(rowNumber, "price", "السعر لازم يكون أكبر من صفر"))
         }
         return found
@@ -133,6 +153,12 @@ fun EditInvoiceScreen(
                 onClose()
             } catch (e: ApiException) {
                 saving = false
+                if (e.isUnauthorized) {
+                    // الكود بقى غلط: بنرجّعه لشاشة الاتصال
+                    errorText = session.message(e)
+                    haptics.error()
+                    return@launch
+                }
                 problems = e.fields
                 errorText = if (e.code == "not_found") {
                     "التعديل محتاج نسخة أحدث من البرنامج على الكمبيوتر (1.0.39 أو أحدث)."
@@ -282,6 +308,12 @@ fun EditInvoiceScreen(
                     Text("الإجمالي", style = txt(13f, FontWeight.Bold, Ph.ink))
                     Spacer(Modifier.weight(1f))
                     Text("${Format.money(grandTotal)} ج", style = txt(18f, FontWeight.Black, Ph.accent))
+                }
+                if (filledRows.any { Format.isCompoundQty(it.qty) }) {
+                    Text(
+                        "فيه كمية مركّبة (زي 2/1): الإجمالي الحقيقي بيتحسب على الكمبيوتر.",
+                        style = txt(11f, FontWeight.SemiBold, Ph.warn)
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 PrimaryButton(

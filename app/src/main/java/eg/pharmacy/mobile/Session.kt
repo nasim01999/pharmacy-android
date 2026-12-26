@@ -49,10 +49,29 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    /** نقطة الاتصال في الشريط اللي فوق: null = لسه ماتعرفناش */
+    var reachable by mutableStateOf<Boolean?>(null)
+        private set
     var errorKind by mutableStateOf(ConnectError.NONE)
         private set
 
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** مقاس الورق بيتحفظ على الجهاز، عشان يفضل زي ما اختاره آخر مرة */
+    var paperSize by mutableStateOf(prefs.getString("paper_size", "A5_ON_A4") ?: "A5_ON_A4")
+        private set
+    var batchSize by mutableStateOf(prefs.getString("batch_size", "A5_ON_A4") ?: "A5_ON_A4")
+        private set
+
+    fun savePaperSize(value: String) {
+        paperSize = value
+        prefs.edit().putString("paper_size", value).apply()
+    }
+
+    fun saveBatchSize(value: String) {
+        batchSize = value
+        prefs.edit().putString("batch_size", value).apply()
+    }
 
     init {
         load()
@@ -185,6 +204,27 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         api = null
         connected = false
         error = null
+        reachable = null
+    }
+
+    /** الكمبيوتر بيرد؟ بيحدّث نقطة الاتصال ويرجّع النتيجة */
+    suspend fun probe(): Boolean {
+        val client = api ?: return false
+        return try {
+            client.ping()
+            reachable = true
+            true
+        } catch (e: ApiException) {
+            reachable = false
+            if (e.isUnauthorized) {
+                connected = false
+                api = null
+            }
+            false
+        } catch (e: Exception) {
+            reachable = false
+            false
+        }
     }
 
     suspend fun refreshInfo() {

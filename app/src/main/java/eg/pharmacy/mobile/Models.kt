@@ -30,7 +30,7 @@ data class Memo(
                 total = Json.dbl(json.opt("total")),
                 discount = Json.dbl(json.opt("discount")),
                 isReturn = Json.bool(json.opt("is_return")),
-                printed = Json.bool(json.opt("printed")) || printedAt.isNotEmpty(),
+                printed = Json.boolOrNull(json.opt("printed")) ?: printedAt.isNotEmpty(),
                 printedAt = printedAt,
                 invoiceNumber = Json.int(json.opt("number"))
             )
@@ -214,8 +214,8 @@ data class HistoryItem(
                 date = Json.str(json.opt("date")),
                 time = Json.str(json.opt("time")),
                 total = Json.dbl(json.opt("total")),
-                exists = Json.bool(json.opt("exists")),
-                printed = Json.bool(json.opt("printed")) || printedAt.isNotEmpty(),
+                exists = Json.boolOrNull(json.opt("exists")) ?: true,
+                printed = Json.boolOrNull(json.opt("printed")) ?: printedAt.isNotEmpty(),
                 printedAt = printedAt
             )
         }
@@ -339,7 +339,7 @@ data class TodayInvoice(
             invoiceDate = Json.str(json.opt("invoice_date")),
             auto = Json.bool(json.opt("auto")),
             review = Json.fieldNames(json.opt("review")),
-            printed = Json.bool(json.opt("printed")),
+            printed = Json.boolOrNull(json.opt("printed")) ?: Json.str(json.opt("printed_at")).isNotEmpty(),
             printedAt = Json.str(json.opt("printed_at")),
             editedAt = Json.str(json.opt("edited_at")),
             changedAfterPrint = Json.bool(json.opt("changed_after_print")),
@@ -391,7 +391,9 @@ data class TodayData(
     val problems: List<TodayProblem>,
     val unknown: List<TodayUnknown>,
     val watch: WatchStatus,
-    val printer: String
+    val printer: String,
+    /** هل السيرفر بعت حالة المراقبة أصلاً؟ من غيرها مش بنقول إنها متوقفة */
+    val hasWatch: Boolean
 ) {
     val reviewCount: Int get() = review.size
     val heldCount: Int get() = invoices.count { it.held }
@@ -415,13 +417,14 @@ data class TodayData(
                 autoCount = Json.int(json.opt("auto_count")),
                 manualCount = Json.int(json.opt("manual_count")),
                 total = Json.dbl(json.opt("total")),
-                companies = Json.list(json.opt("companies")).map { TodayCompany.from(it) },
+                companies = Json.list(json.opt("companies")).map { TodayCompany.from(it) }.filter { it.name.isNotEmpty() },
                 invoices = invoices,
                 review = review,
                 problems = Json.list(json.opt("problems")).map { TodayProblem.from(it) },
                 unknown = Json.list(json.opt("unknown")).map { TodayUnknown.from(it) },
                 watch = WatchStatus.from(Json.obj(json.opt("watch"))),
-                printer = printerName(json.opt("printer"))
+                printer = printerName(json.opt("printer")),
+                hasWatch = json.opt("watch") is JSONObject
             )
         }
 
@@ -644,21 +647,19 @@ data class PrintResult(
     val size: String,
     val sheets: Int,
     val message: String,
-    val held: List<Int>
+    val held: List<Int>,
+    /** اللي الموبايل طلبه */
+    val requested: String = "",
+    /** الورقة الفعلية */
+    val paper: String = ""
 ) {
-    val sizeLabel: String
-        get() = when (size) {
-            "A4" -> "A4"
-            "A5" -> "A5"
-            "A5_ON_A4" -> "A5 على A4"
-            else -> size
-        }
+    /** المقاس اللي بيتعرض: اللي اتطلب، ولو مش موجود بنعرض مقاس الـ PDF */
+    val sizeLabel: String get() = paperLabel(if (requested.isNotEmpty()) requested else size)
 
     companion object {
         fun from(json: JSONObject): PrintResult {
             val numbers = Json.intList(json.opt("numbers"))
-            var printed = Json.int(json.opt("printed"))
-            if (printed == 0) printed = numbers.size
+            val printed = Json.intOrNull(json.opt("printed")) ?: numbers.size
             return PrintResult(
                 printed = printed,
                 numbers = numbers,
@@ -667,7 +668,9 @@ data class PrintResult(
                 size = Json.str(json.opt("size")),
                 sheets = Json.int(json.opt("sheets")),
                 message = Json.str(json.opt("message")),
-                held = Json.list(json.opt("held")).map { Json.int(it.opt("number")) }.filter { it > 0 }
+                held = Json.list(json.opt("held")).map { Json.int(it.opt("number")) }.filter { it > 0 },
+                requested = Json.str(json.opt("requested")),
+                paper = Json.str(json.opt("paper"))
             )
         }
     }
@@ -675,12 +678,22 @@ data class PrintResult(
 
 // MARK: - سطر محتجز (مبيعات غير مشفّرة)
 
-data class HeldLine(val name: String, val packs: Int, val units: Int, val price: Double) {
+data class HeldLine(
+    val name: String,
+    val packs: Int,
+    val units: Int,
+    val price: Double,
+    val qty: String = ""
+) {
     val detailText: String
         get() {
             val bits = ArrayList<String>()
-            if (packs > 0) bits.add("$packs علبة")
-            if (units > 0) bits.add("$units وحدة")
+            if (qty.isNotEmpty()) {
+                bits.add("الكمية: $qty")
+            } else {
+                if (packs > 0) bits.add("$packs علبة")
+                if (units > 0) bits.add("$units وحدة")
+            }
             if (price > 0) bits.add("${Format.money(price)} ج")
             return bits.joinToString(" · ")
         }
@@ -690,7 +703,8 @@ data class HeldLine(val name: String, val packs: Int, val units: Int, val price:
             name = Json.str(json.opt("name")),
             packs = Json.int(json.opt("packs")),
             units = Json.int(json.opt("units")),
-            price = Json.dbl(json.opt("price"))
+            price = Json.dbl(json.opt("price")),
+            qty = Json.str(json.opt("qty")).trim()
         )
     }
 }
@@ -738,31 +752,23 @@ data class BatchOutcome(
     val failed: Int,
     val size: String,
     val sheets: Int,
-    val message: String
+    val message: String,
+    val requested: String = "",
+    val paper: String = ""
 ) {
     val heldRows: List<BatchResultRow> get() = results.filter { it.status == "held" }
     val failedRows: List<BatchResultRow> get() = results.filter { it.status == "failed" }
 
-    val sizeLabel: String
-        get() = when (size) {
-            "A4" -> "A4"
-            "A5" -> "A5"
-            "A5_ON_A4" -> "A5 على A4"
-            else -> size
-        }
+    val sizeLabel: String get() = paperLabel(if (requested.isNotEmpty()) requested else size)
 
     companion object {
         fun from(json: JSONObject): BatchOutcome {
             val results = Json.list(json.opt("results")).map { BatchResultRow.from(it) }
-            var printed = Json.int(json.opt("printed"))
-            var converted = Json.int(json.opt("converted"))
-            var held = Json.int(json.opt("held"))
-            var failed = Json.int(json.opt("failed"))
-            // لو السيرفر مابعتش العدادات، بنحسبها من الصفوف
-            if (printed == 0) printed = results.count { it.status == "printed" }
-            if (converted == 0) converted = results.count { it.status == "converted" }
-            if (held == 0) held = results.count { it.status == "held" }
-            if (failed == 0) failed = results.count { it.status == "failed" }
+            // لو السيرفر مابعتش العدادات، بنحسبها من الصفوف (صفر صريح بيفضل صفر)
+            val printed = Json.intOrNull(json.opt("printed")) ?: results.count { it.status == "printed" }
+            val converted = Json.intOrNull(json.opt("converted")) ?: results.count { it.status == "converted" }
+            val held = Json.intOrNull(json.opt("held")) ?: results.count { it.status == "held" }
+            val failed = Json.intOrNull(json.opt("failed")) ?: results.count { it.status == "failed" }
             return BatchOutcome(
                 results = results,
                 printed = printed,
@@ -771,7 +777,9 @@ data class BatchOutcome(
                 failed = failed,
                 size = Json.str(json.opt("size")),
                 sheets = Json.int(json.opt("sheets")),
-                message = Json.str(json.opt("message"))
+                message = Json.str(json.opt("message")),
+                requested = Json.str(json.opt("requested")),
+                paper = Json.str(json.opt("paper"))
             )
         }
     }

@@ -600,6 +600,26 @@ fun HeaderIcon(icon: ImageVector, tint: Color = Ph.accent, size: Int = 22, onCli
     }
 }
 
+// MARK: - نقطة الاتصال في الشريط اللي فوق
+
+@Composable
+fun ConnectionDot(session: SessionViewModel, onTap: () -> Unit) {
+    val color = when (session.reachable) {
+        true -> Ph.good
+        false -> Ph.bad
+        null -> Ph.muted
+    }
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .clickable { onTap() },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.size(9.dp).clip(CircleShape).background(color))
+    }
+}
+
 // MARK: - سحب لتحت للتحديث
 
 @OptIn(androidx.compose.material.ExperimentalMaterialApi::class)

@@ -34,6 +34,12 @@ class InvoicesViewModel(app: Application) : AndroidViewModel(app) {
     var historyState by mutableStateOf<LoadState>(LoadState.Idle)
         private set
 
+    companion object {
+        /** آخر N مذكرة بتتحمّل مرة واحدة، ومكتوب على الشاشة إنها آخر N */
+        const val MEMOS_LIMIT = 200
+        const val HISTORY_LIMIT = 100
+    }
+
     private val details = HashMap<Int, TicketDetail>()
     private val created = HashMap<Int, CreatedInvoice>()
 
@@ -42,7 +48,7 @@ class InvoicesViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun loadMemos(api: ApiClient, quiet: Boolean = false) {
         if (!quiet) listState = LoadState.Loading
         try {
-            memos = api.memos(query, company)
+            memos = api.memos(query, company, limit = MEMOS_LIMIT)
             listState = LoadState.Loaded
         } catch (e: Exception) {
             val text = (e as? ApiException)?.message ?: "مش قادر أجيب الفواتير"
@@ -65,7 +71,7 @@ class InvoicesViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun loadHistory(api: ApiClient, quiet: Boolean = false) {
         if (!quiet) historyState = LoadState.Loading
         try {
-            history = api.history(limit = 30)
+            history = api.history(limit = HISTORY_LIMIT)
             historyState = LoadState.Loaded
         } catch (e: Exception) {
             val text = (e as? ApiException)?.message ?: "مش قادر أجيب السجل"
@@ -112,6 +118,14 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     var result by mutableStateOf<PrintResult?>(null)
     var printError by mutableStateOf<String?>(null)
 
+    /** وقت آخر تحميل ناجح، عشان لو التحديث فشل نقول الأرقام دي من إمتى */
+    var lastGoodAt by mutableStateOf("")
+        private set
+
+    fun clearSelection() {
+        selected = emptySet()
+    }
+
     /** نتيجة آخر تعديل من شاشة التعديل (عشان شاشة الفاتورة تحدّث نفسها) */
     var lastEdit by mutableStateOf<EditOutcome?>(null)
 
@@ -142,6 +156,7 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
             }
             data = fresh
             state = LoadState.Loaded
+            lastGoodAt = Format.nowStamp()
             // المحدد بيتصفّى من اللي مش موجود خلاص
             val numbers = fresh.invoices.map { it.number }.toSet()
             selected = selected.intersect(numbers)
@@ -153,7 +168,8 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
 
     /** يبدّل اليوم ويعيد التحميل (فاضي = النهاردة) */
     suspend fun open(newDay: String, api: ApiClient, messageFor: (Throwable) -> String) {
-        if (day == newDay) return
+        // نفس اليوم اللي معروض: بنعيد التحميل بس لو آخر محاولة فشلت
+        if (day == newDay && state !is LoadState.Failed) return
         day = newDay
         data = null
         selected = emptySet()
@@ -278,16 +294,19 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         if (numbers.isEmpty() || printing) return
         printing = true
         printError = null
+        val asked = size
+        var printedOK = false
         try {
-            val outcome = api.printInvoices(numbers, size)
-            result = outcome
-            load(api, quiet = true, messageFor = messageFor)
+            val outcome = api.printInvoices(numbers, asked)
+            // الشاشة بتعرض المقاس اللي اتطلب (requested)؛ لو السيرفر مابعتوش بنحط اللي طلبناه
+            result = if (outcome.requested.isEmpty()) outcome.copy(requested = asked) else outcome
+            printedOK = true
         } catch (e: ApiException) {
             if (e.code == "invoice_held") {
                 val payload = e.payload
                 val partial = payload?.let { PrintResult.from(it) }
                 if (partial != null && (partial.printed > 0 || partial.numbers.isNotEmpty())) {
-                    result = partial
+                    result = if (partial.requested.isEmpty()) partial.copy(requested = asked) else partial
                 } else {
                     val held = partial?.held ?: emptyList()
                     printError = if (held.isEmpty()) {
@@ -296,12 +315,17 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
                         "مش هتتطبع، محتجزة: " + held.joinToString(" · ") { "#$it" }
                     }
                 }
+            } else if (e.timedOut) {
+                printError = "الطباعة واخدة وقت والكمبيوتر ماردّش. الورق ممكن يكون طلع فعلاً، بص على الطابعة قبل ما تطبع تاني."
             } else {
                 printError = if (e.message.isEmpty()) "الطباعة فشلت" else e.message
             }
         } catch (e: Exception) {
             printError = "الطباعة فشلت. جرّب تاني."
         }
+        // بنعيد التحميل بعد المحاولة، نجحت أو فشلت، عشان الحالة ماتفضلش قديمة
+        load(api, quiet = true, messageFor = messageFor)
+        if (printedOK) selected = emptySet()
         printing = false
     }
 

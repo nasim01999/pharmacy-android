@@ -37,6 +37,7 @@ fun DoneScreen(
     number: Int,
     session: SessionViewModel,
     invoices: InvoicesViewModel,
+    today: TodayViewModel,
     onBackToList: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -74,7 +75,7 @@ fun DoneScreen(
         scope.launch {
             busy = true
             try {
-                val message = api.printInvoice(number, "A4")
+                val message = api.printInvoice(number, today.size)
                 noteKind = BannerKind.OK
                 note = message
                 haptics.success()
