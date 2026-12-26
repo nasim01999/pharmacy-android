@@ -1,0 +1,317 @@
+package eg.pharmacy.mobile
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+
+data class EditOutcome(val number: Int, val update: InvoiceUpdate)
+
+sealed class LoadState {
+    object Idle : LoadState()
+    object Loading : LoadState()
+    object Loaded : LoadState()
+    data class Failed(val message: String) : LoadState()
+}
+
+/**
+ * بيانات القوايم: فواتير Fly اللي عليها ملاحظات، الحسابات، السجل، والفاتورة المفتوحة.
+ */
+class InvoicesViewModel(app: Application) : AndroidViewModel(app) {
+
+    var memos by mutableStateOf<List<Memo>>(emptyList())
+        private set
+    var accounts by mutableStateOf<List<AccountFilter>>(emptyList())
+        private set
+    var listState by mutableStateOf<LoadState>(LoadState.Idle)
+        private set
+    var query by mutableStateOf("")
+    var company by mutableStateOf("")
+
+    var history by mutableStateOf<List<HistoryItem>>(emptyList())
+        private set
+    var historyState by mutableStateOf<LoadState>(LoadState.Idle)
+        private set
+
+    private val details = HashMap<Int, TicketDetail>()
+    private val created = HashMap<Int, CreatedInvoice>()
+
+    // MARK: - القايمة
+
+    suspend fun loadMemos(api: ApiClient, quiet: Boolean = false) {
+        if (!quiet) listState = LoadState.Loading
+        try {
+            memos = api.memos(query, company)
+            listState = LoadState.Loaded
+        } catch (e: Exception) {
+            val text = (e as? ApiException)?.message ?: "مش قادر أجيب الفواتير"
+            listState = LoadState.Failed(if (text.isEmpty()) "مش قادر أجيب الفواتير" else text)
+        }
+    }
+
+    suspend fun loadAccounts(api: ApiClient) {
+        val items = try {
+            api.accounts()
+        } catch (e: Exception) {
+            return
+        }
+        accounts = items
+        if (company.isNotEmpty() && items.none { it.name == company }) company = ""
+    }
+
+    // MARK: - السجل
+
+    suspend fun loadHistory(api: ApiClient, quiet: Boolean = false) {
+        if (!quiet) historyState = LoadState.Loading
+        try {
+            history = api.history(limit = 30)
+            historyState = LoadState.Loaded
+        } catch (e: Exception) {
+            val text = (e as? ApiException)?.message ?: "مش قادر أجيب السجل"
+            historyState = LoadState.Failed(if (text.isEmpty()) "مش قادر أجيب السجل" else text)
+        }
+    }
+
+    // MARK: - الفاتورة
+
+    suspend fun ticket(api: ApiClient, id: Int, force: Boolean = false): TicketDetail {
+        if (!force) {
+            details[id]?.let { return it }
+        }
+        val fresh = api.ticket(id)
+        details[id] = fresh
+        return fresh
+    }
+
+    fun invalidate(id: Int) {
+        details.remove(id)
+    }
+
+    fun remember(invoice: CreatedInvoice) {
+        created[invoice.number] = invoice
+    }
+
+    fun createdInvoice(number: Int): CreatedInvoice? = created[number]
+}
+
+/**
+ * حالة شاشة اليوم.
+ */
+class TodayViewModel(app: Application) : AndroidViewModel(app) {
+
+    var data by mutableStateOf<TodayData?>(null)
+        private set
+    var state by mutableStateOf<LoadState>(LoadState.Idle)
+        private set
+    var selected by mutableStateOf<Set<Int>>(emptySet())
+    var company by mutableStateOf("")
+    var size by mutableStateOf("A5_ON_A4")
+    var printing by mutableStateOf(false)
+        private set
+    var result by mutableStateOf<PrintResult?>(null)
+    var printError by mutableStateOf<String?>(null)
+
+    /** نتيجة آخر تعديل من شاشة التعديل (عشان شاشة الفاتورة تحدّث نفسها) */
+    var lastEdit by mutableStateOf<EditOutcome?>(null)
+
+    fun consumeEdit(): EditOutcome? {
+        val value = lastEdit
+        lastEdit = null
+        return value
+    }
+
+    /** فاضي = النهاردة، وغير كده YYYY-MM-DD ليوم قديم اختاره من قايمة الأيام */
+    var day by mutableStateOf("")
+        private set
+    var days by mutableStateOf<List<DaySummary>>(emptyList())
+        private set
+
+    val isToday: Boolean get() = day.isEmpty()
+    val dayLabel: String get() = if (day.isEmpty()) "النهاردة" else Format.dayLabel(day)
+
+    suspend fun load(api: ApiClient, quiet: Boolean = false, messageFor: (Throwable) -> String) {
+        if (!quiet) state = LoadState.Loading
+        try {
+            val fresh = api.today(day)
+            if (day.isNotEmpty() && fresh.date.isNotEmpty() && fresh.date != day) {
+                // الكمبيوتر رجّع يوم تاني: نسخته قديمة وبتتجاهل تاريخ اليوم
+                data = null
+                state = LoadState.Failed("البرنامج على الكمبيوتر مش بيرجّع الأيام القديمة. حدّثه.")
+                return
+            }
+            data = fresh
+            state = LoadState.Loaded
+            // المحدد بيتصفّى من اللي مش موجود خلاص
+            val numbers = fresh.invoices.map { it.number }.toSet()
+            selected = selected.intersect(numbers)
+            if (day.isEmpty()) rememberToday(fresh)
+        } catch (e: Exception) {
+            state = LoadState.Failed(messageFor(e))
+        }
+    }
+
+    /** يبدّل اليوم ويعيد التحميل (فاضي = النهاردة) */
+    suspend fun open(newDay: String, api: ApiClient, messageFor: (Throwable) -> String) {
+        if (day == newDay) return
+        day = newDay
+        data = null
+        selected = emptySet()
+        company = ""
+        printError = null
+        state = LoadState.Loading
+        load(api, messageFor = messageFor)
+    }
+
+    /** قايمة الأيام اللي فيها فواتير، الأحدث الأول. */
+    suspend fun loadDays(api: ApiClient) {
+        try {
+            val list = api.days()
+            val clean = list.filter { it.date.isNotEmpty() }
+            if (clean.isNotEmpty()) {
+                days = clean.sortedByDescending { it.date }
+                return
+            }
+        } catch (e: Exception) {
+            // منكمل بالتاريخ من السجل تحت
+        }
+        val items = try {
+            api.history(limit = 400)
+        } catch (e: Exception) {
+            return
+        }
+        val rows = LinkedHashMap<String, DaySummary>()
+        for (item in items) {
+            val key = dayKey(item)
+            if (key.isEmpty()) continue
+            val old = rows[key]
+            if (old == null) {
+                rows[key] = DaySummary(
+                    date = key,
+                    count = 1,
+                    total = item.total,
+                    printed = if (item.printed) 1 else 0,
+                    unprinted = if (item.printed) 0 else 1,
+                    authoritative = false
+                )
+            } else {
+                rows[key] = old.copy(
+                    count = old.count + 1,
+                    total = old.total + item.total,
+                    printed = old.printed + if (item.printed) 1 else 0,
+                    unprinted = old.unprinted + if (item.printed) 0 else 1
+                )
+            }
+        }
+        val current = data
+        if (current != null && current.date.isNotEmpty() && !rows.containsKey(current.date)) {
+            rows[current.date] = DaySummary(current.date, current.count, current.total, 0, 0, false)
+        }
+        days = rows.values.sortedByDescending { it.date }
+    }
+
+    private fun rememberToday(fresh: TodayData) {
+        if (fresh.date.isEmpty()) return
+        val list = days.toMutableList()
+        val index = list.indexOfFirst { it.date == fresh.date }
+        val summary = DaySummary(
+            date = fresh.date,
+            count = fresh.count,
+            total = fresh.total,
+            printed = fresh.printedCount,
+            unprinted = fresh.waitingCount,
+            authoritative = false
+        )
+        if (index >= 0) list[index] = summary else list.add(0, summary)
+        days = list
+    }
+
+    // MARK: - التحديد والطباعة
+
+    val visibleInvoices: List<TodayInvoice>
+        get() {
+            val all = data?.invoices ?: return emptyList()
+            if (company.isEmpty()) return all
+            return all.filter { it.company == company }
+        }
+
+    val allVisibleSelected: Boolean
+        get() {
+            val visible = visibleInvoices
+            return visible.isNotEmpty() && visible.all { selected.contains(it.number) }
+        }
+
+    /** اللي محتاج طباعة: ماتطبعش، أو اتطبع وبعدين اتعدّل. المحتجز مستثنى. */
+    val unprintedVisible: List<TodayInvoice>
+        get() = visibleInvoices.filter { !it.held && (!it.printed || it.changedAfterPrint) }
+
+    val heldCount: Int get() = visibleInvoices.count { it.held }
+    val unprintedVisibleCount: Int get() = unprintedVisible.size
+    val allVisiblePrinted: Boolean get() = visibleInvoices.isNotEmpty() && unprintedVisibleCount == 0
+
+    val selectedCount: Int get() = visibleInvoices.count { selected.contains(it.number) }
+    val selectedTotal: Double get() = visibleInvoices.filter { selected.contains(it.number) }.sumOf { it.total }
+
+    fun toggle(number: Int) {
+        val invoice = visibleInvoices.firstOrNull { it.number == number }
+        if (invoice != null && invoice.held) return
+        selected = if (selected.contains(number)) selected - number else selected + number
+    }
+
+    fun setAllVisible(on: Boolean) {
+        val current = selected.toMutableSet()
+        visibleInvoices.forEach { if (!it.held) { if (on) current.add(it.number) else current.remove(it.number) } }
+        selected = current
+    }
+
+    fun selectUnprinted() {
+        val current = selected.toMutableSet()
+        unprintedVisible.forEach { current.add(it.number) }
+        selected = current
+    }
+
+    fun numbersToPrint(): List<Int> =
+        visibleInvoices.filter { selected.contains(it.number) }.map { it.number }.sorted()
+
+    suspend fun printSelected(api: ApiClient, messageFor: (Throwable) -> String) {
+        val numbers = numbersToPrint()
+        if (numbers.isEmpty() || printing) return
+        printing = true
+        printError = null
+        try {
+            val outcome = api.printInvoices(numbers, size)
+            result = outcome
+            load(api, quiet = true, messageFor = messageFor)
+        } catch (e: ApiException) {
+            if (e.code == "invoice_held") {
+                val payload = e.payload
+                val partial = payload?.let { PrintResult.from(it) }
+                if (partial != null && (partial.printed > 0 || partial.numbers.isNotEmpty())) {
+                    result = partial
+                } else {
+                    val held = partial?.held ?: emptyList()
+                    printError = if (held.isEmpty()) {
+                        "فيه فواتير محتجزة مش هتتطبع. افتحها وعدّل السطر المشفّر الأول."
+                    } else {
+                        "مش هتتطبع، محتجزة: " + held.joinToString(" · ") { "#$it" }
+                    }
+                }
+            } else {
+                printError = if (e.message.isEmpty()) "الطباعة فشلت" else e.message
+            }
+        } catch (e: Exception) {
+            printError = "الطباعة فشلت. جرّب تاني."
+        }
+        printing = false
+    }
+
+    companion object {
+        /** تاريخ السجل: يا «YYYY-MM-DD» جاهز، يا أول ١٠ حروف من الوقت */
+        fun dayKey(item: HistoryItem): String {
+            val date = item.date.trim()
+            if (date.length == 10 && date.split("-").size == 3) return date
+            val stamp = item.time.trim()
+            return if (stamp.length >= 10) stamp.substring(0, 10) else ""
+        }
+    }
+}
