@@ -40,6 +40,7 @@ fun GeneralEditScreen(
     session: SessionViewModel,
     invoices: InvoicesViewModel,
     today: TodayViewModel,
+    items: ItemsViewModel,
     onBack: () -> Unit,
     onDone: (Int) -> Unit
 ) {
@@ -212,6 +213,7 @@ fun GeneralEditScreen(
                     row = row,
                     index = index + 1,
                     units = session.units,
+                    allItems = items.items,
                     onChange = { updated -> rows = rows.toMutableList().also { it[index] = updated } },
                     onDelete = {
                         val list = rows.toMutableList()

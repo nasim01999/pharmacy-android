@@ -47,6 +47,7 @@ fun EditInvoiceScreen(
     number: Int,
     session: SessionViewModel,
     today: TodayViewModel,
+    items: ItemsViewModel,
     onClose: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -267,6 +268,7 @@ fun EditInvoiceScreen(
                         row = row,
                         index = if (rowNumber > 0) rowNumber else index + 1,
                         units = session.units,
+                        allItems = items.items,
                         onChange = { updated ->
                             rows = rows.toMutableList().also { it[index] = updated }
                         },
@@ -349,9 +351,13 @@ fun RowEditor(
     index: Int,
     units: List<String>,
     onChange: (GeneralRow) -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    allItems: List<ItemSuggestion> = emptyList()
 ) {
     var showUnits by remember { mutableStateOf(false) }
+    var nameFocused by remember { mutableStateOf(false) }
+    val qtyFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val suggestions = if (nameFocused) suggestionsFor(row.name, allItems) else emptyList()
     Card(padding = 11) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -369,7 +375,8 @@ fun RowEditor(
                     onValueChange = { onChange(row.copy(name = it)) },
                     placeholder = "اسم الصنف",
                     style = txt(14.5f, FontWeight.Bold),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    onFocusChange = { nameFocused = it }
                 )
                 Spacer(Modifier.width(8.dp))
                 Box(
@@ -383,6 +390,20 @@ fun RowEditor(
                     Icon(Icons.Filled.Delete, contentDescription = null, tint = Ph.bad, modifier = Modifier.size(16.dp))
                 }
             }
+            if (suggestions.isNotEmpty()) {
+                Spacer(Modifier.height(7.dp))
+                SuggestionList(suggestions = suggestions, onPick = { picked ->
+                    // بيملا الاسم والسعر، وبعدين بينقل للكمية
+                    onChange(
+                        row.copy(
+                            name = picked.name,
+                            price = if (picked.price > 0) Format.money(picked.price) else row.price
+                        )
+                    )
+                    nameFocused = false
+                    qtyFocus.requestFocus()
+                })
+            }
             Spacer(Modifier.height(9.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Column {
@@ -393,7 +414,8 @@ fun RowEditor(
                         onValueChange = { onChange(row.copy(qty = it)) },
                         placeholder = "0",
                         keyboardType = KeyboardType.Decimal,
-                        modifier = Modifier.width(66.dp)
+                        modifier = Modifier.width(66.dp),
+                        focusRequester = qtyFocus
                     )
                 }
                 Spacer(Modifier.width(8.dp))

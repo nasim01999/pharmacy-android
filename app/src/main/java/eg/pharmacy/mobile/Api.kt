@@ -247,6 +247,14 @@ suspend fun ApiClient.printInvoices(numbers: List<Int>, size: String): PrintResu
 suspend fun ApiClient.updateInvoice(number: Int, body: JSONObject): InvoiceUpdate =
     InvoiceUpdate.from(call("/api/invoice/$number", method = "PUT", body = body))
 
+/** أصناف الكمبيوتر اللي بتتكتب في صفحة General، عشان نقترحها وانت بتكتب */
+suspend fun ApiClient.items(): List<ItemSuggestion> {
+    val data = call("/api/items")
+    return Json.list(data.opt("items"))
+        .map { ItemSuggestion.from(it) }
+        .filter { it.name.isNotEmpty() }
+}
+
 suspend fun ApiClient.autoStatus(): WatchStatus =
     WatchStatus.from(call("/api/auto/status"))
 

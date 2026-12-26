@@ -53,6 +53,7 @@ fun MemosScreen(
     session: SessionViewModel,
     invoices: InvoicesViewModel,
     today: TodayViewModel,
+    items: ItemsViewModel,
     onOpenTicket: (Int) -> Unit,
     onOpenInvoice: (Int) -> Unit
 ) {
@@ -116,6 +117,8 @@ fun MemosScreen(
                 invoices.loadMemos(api, quiet = true)
                 invoices.loadAccounts(api)
                 today.load(api, quiet = true) { e -> session.message(e) }
+                // بعد التحويل الجماعي الأسعار و«آخر استخدام» بيتغيّروا على الكمبيوتر
+                items.load(api, force = true)
             } catch (e: Exception) {
                 running = false
                 haptics.error()

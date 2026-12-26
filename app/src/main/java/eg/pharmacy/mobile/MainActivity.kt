@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -31,6 +32,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -38,6 +41,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,12 +62,25 @@ fun App() {
     val session: SessionViewModel = viewModel()
     val invoices: InvoicesViewModel = viewModel()
     val today: TodayViewModel = viewModel()
+    val items: ItemsViewModel = viewModel()
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) { session.bootstrap() }
 
+    // قايمة الأصناف بتتجاب مرة واحدة بعد الاتصال
+    LaunchedEffect(session.connected) {
+        if (session.connected) session.api?.let { items.load(it) }
+    }
+
+    // ولما التطبيق يرجع للشاشة بنحدّثها في الخلفية من غير ما نوقف حاجة
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val api = session.api
+        if (api != null) scope.launch { items.load(api, force = true) }
+    }
+
     Box(Modifier.fillMaxSize().background(Ph.bg)) {
         if (session.connected) {
-            MainTabs(session, invoices, today)
+            MainTabs(session, invoices, today, items)
         } else {
             ConnectScreen(session)
         }
@@ -76,7 +93,8 @@ private val tabRoutes = listOf("today", "memos", "history")
 private fun MainTabs(
     session: SessionViewModel,
     invoices: InvoicesViewModel,
-    today: TodayViewModel
+    today: TodayViewModel,
+    items: ItemsViewModel
 ) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
@@ -140,6 +158,7 @@ private fun MainTabs(
                         session = session,
                         invoices = invoices,
                         today = today,
+                        items = items,
                         onOpenTicket = { id -> nav.navigate("ticket/$id") },
                         onOpenInvoice = { number -> nav.navigate("invoice/$number") }
                     )
@@ -170,6 +189,7 @@ private fun MainTabs(
                         session = session,
                         invoices = invoices,
                         today = today,
+                        items = items,
                         onBack = { nav.popBackStack() },
                         onDone = { number ->
                             nav.navigate("done/$number") {
@@ -213,6 +233,7 @@ private fun MainTabs(
                         number = number,
                         session = session,
                         today = today,
+                        items = items,
                         onClose = { nav.popBackStack() }
                     )
                 }

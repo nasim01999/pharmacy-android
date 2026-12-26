@@ -43,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -55,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -440,7 +443,9 @@ fun PhField(
     imeAction: ImeAction = ImeAction.Done,
     onDone: (() -> Unit)? = null,
     singleLine: Boolean = true,
-    trailing: (@Composable () -> Unit)? = null
+    trailing: (@Composable () -> Unit)? = null,
+    focusRequester: FocusRequester? = null,
+    onFocusChange: ((Boolean) -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     val content: @Composable () -> Unit = {
@@ -467,7 +472,11 @@ fun PhField(
                     keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onFocusChanged { focused = it.isFocused }
+                        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                        .onFocusChanged {
+                            focused = it.isFocused
+                            onFocusChange?.invoke(it.isFocused)
+                        }
                 )
             }
             trailing?.invoke()
@@ -477,6 +486,47 @@ fun PhField(
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { content() }
     } else {
         content()
+    }
+}
+
+// MARK: - اقتراحات اسم الصنف (بتترسم في التطبيق، مش على الكمبيوتر)
+
+@Composable
+fun SuggestionList(
+    suggestions: List<ItemSuggestion>,
+    onPick: (ItemSuggestion) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (suggestions.isEmpty()) return
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Ph.card)
+            .border(1.dp, Ph.line, RoundedCornerShape(12.dp))
+            .padding(vertical = 3.dp)
+    ) {
+        suggestions.forEach { item ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onPick(item) }
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    item.name,
+                    style = txt(13f, FontWeight.SemiBold, Ph.ink),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (item.price > 0) {
+                    Spacer(Modifier.width(8.dp))
+                    Text("${Format.money(item.price)} ج", style = txt(12f, FontWeight.Bold, Ph.muted), maxLines = 1)
+                }
+            }
+        }
     }
 }
 

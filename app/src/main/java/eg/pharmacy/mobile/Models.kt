@@ -785,6 +785,24 @@ data class BatchOutcome(
     }
 }
 
+// MARK: - اقتراح اسم الصنف (من /api/items على الكمبيوتر)
+
+data class ItemSuggestion(
+    val name: String,
+    val price: Double,
+    val count: Int,
+    val lastUsed: String
+) {
+    companion object {
+        fun from(json: JSONObject) = ItemSuggestion(
+            name = Json.str(json.opt("name")).trim(),
+            price = Json.dbl(json.opt("price")),
+            count = Json.int(json.opt("count")),
+            lastUsed = Json.str(json.opt("last_used"))
+        )
+    }
+}
+
 // MARK: - قوايم جاهزة
 
 fun rowsToJson(rows: List<GeneralRow>): JSONArray {
