@@ -199,6 +199,28 @@ object Format {
         a.get(Calendar.YEAR) == b.get(Calendar.YEAR) &&
             a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
 
+    /** تاريخ أي وقت السيرفر بيبعته -> YYYY-MM-DD (بيقبل 26/12/2026 و 2026-12-26) */
+    fun dateKey(raw: String): String {
+        val text = cleanText(raw).trim()
+        if (text.isEmpty()) return ""
+        val datePart = text.split(" ", "T").firstOrNull() ?: return ""
+        val slash = datePart.split("/")
+        if (slash.size == 3) {
+            val day = slash[0].trim().toIntOrNull() ?: return ""
+            val month = slash[1].trim().toIntOrNull() ?: return ""
+            val year = slash[2].trim().toIntOrNull() ?: return ""
+            return String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
+        }
+        val dash = datePart.split("-")
+        if (dash.size == 3) {
+            val year = dash[0].trim().toIntOrNull() ?: return ""
+            val month = dash[1].trim().toIntOrNull() ?: return ""
+            val day = dash[2].trim().toIntOrNull() ?: return ""
+            return String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
+        }
+        return ""
+    }
+
     /** تاريخ النهاردة بصيغة YYYY-MM-DD (نفس اللي السيرفر بيستخدمه) */
     fun todayKey(): String {
         val cal = Calendar.getInstance()

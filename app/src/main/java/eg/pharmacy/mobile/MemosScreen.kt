@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -72,6 +73,7 @@ fun MemosScreen(
     var running by remember { mutableStateOf(false) }
     var batchError by remember { mutableStateOf<String?>(null) }
     var outcome by remember { mutableStateOf<BatchOutcome?>(null) }
+    var showDays by remember { mutableStateOf(false) }
 
     fun load(quiet: Boolean) {
         val api = session.api ?: return
@@ -79,13 +81,18 @@ fun MemosScreen(
             if (quiet) refreshing = true
             invoices.loadMemos(api, quiet)
             if (invoices.accounts.isEmpty()) invoices.loadAccounts(api)
+            invoices.loadMemoDays(api)
             session.probe()
             refreshing = false
         }
     }
 
     LaunchedEffect(Unit) {
-        if (invoices.listState == LoadState.Idle) load(false)
+        if (invoices.listState == LoadState.Idle) {
+            // الأيام الأول، عشان نعرف «النهاردة» بتاع الكمبيوتر قبل ما نجيب المذكرات
+            session.api?.let { invoices.loadMemoDays(it) }
+            load(false)
+        }
     }
 
     // بحث بعد ما المستخدم يبطّل كتابة (زي نسخة الآيفون)
@@ -116,6 +123,7 @@ fun MemosScreen(
                 haptics.success()
                 invoices.loadMemos(api, quiet = true)
                 invoices.loadAccounts(api)
+                invoices.loadMemoDays(api)
                 today.load(api, quiet = true) { e -> session.message(e) }
                 // بعد التحويل الجماعي الأسعار و«آخر استخدام» بيتغيّروا على الكمبيوتر
                 items.load(api, force = true)
@@ -164,6 +172,22 @@ fun MemosScreen(
                     contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 26.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    item {
+                        MemosDayBar(
+                            invoices = invoices,
+                            onOpenDays = {
+                                scope.launch {
+                                    session.api?.let { invoices.loadMemoDays(it) }
+                                    showDays = true
+                                }
+                            },
+                            onToday = {
+                                invoices.backToToday()
+                                picked = emptySet()
+                                load(true)
+                            }
+                        )
+                    }
                     item { SearchBar(search) { search = it } }
                     val converted = invoices.memos.filter { !it.printed && it.invoiceNumber > 0 }
                     if (selecting && picked.isNotEmpty()) {
@@ -182,7 +206,10 @@ fun MemosScreen(
                     if (invoices.memos.isNotEmpty()) {
                         item {
                             Text(
-                                "آخر ${InvoicesViewModel.MEMOS_LIMIT} مذكرة · الظاهر ${invoices.memos.size}",
+                                if (invoices.isTodayMemos)
+                                    "${invoices.memos.size} مذكرة النهاردة"
+                                else
+                                    "${invoices.memos.size} مذكرة في ${invoices.memoDayLabel}",
                                 style = txt(11f, FontWeight.SemiBold, Ph.muted)
                             )
                         }
@@ -209,11 +236,11 @@ fun MemosScreen(
                                 if (state == LoadState.Loaded) {
                                     item {
                                         EmptyCard(
-                                            title = if (invoices.query.isEmpty()) "مفيش فواتير عليها ملاحظات"
-                                            else "مفيش فاتورة مذكرتها فيها «${invoices.query}»",
-                                            hint = if (invoices.query.isEmpty())
-                                                "الفواتير اللي بتتحفظ بملاحظة من Fly (زرار M أو Ctrl+M) هي اللي بتظهر هنا."
-                                            else "جرّب كلمة تانية من نص الملاحظة."
+                                            title = when {
+                                                invoices.query.isNotEmpty() -> "مفيش فاتورة مذكرتها فيها «${invoices.query}»"
+                                                invoices.isTodayMemos -> "مفيش فواتير عليها ملاحظات النهاردة"
+                                                else -> "مفيش مذكرات في ${invoices.memoDayLabel}"
+                                            }
                                         )
                                     }
                                 } else {
@@ -302,6 +329,21 @@ fun MemosScreen(
                 showSizeMenu = false
             },
             onDismiss = { showSizeMenu = false }
+        )
+    }
+
+    if (showDays) {
+        DaysSheet(
+            days = invoices.memoDays,
+            selected = invoices.memoDay,
+            todayDate = invoices.serverToday,
+            onPick = { day ->
+                showDays = false
+                invoices.openMemoDay(day)
+                picked = emptySet()
+                load(true)
+            },
+            onDismiss = { showDays = false }
         )
     }
 
@@ -433,6 +475,44 @@ private fun MemoCard(memo: Memo) {
                 Spacer(Modifier.height(6.dp))
                 Text(memo.memo, style = txt(12.5f, FontWeight.Normal, Ph.muted), maxLines = 2)
             }
+        }
+    }
+}
+
+// MARK: - شريط اليوم في صفحة فواتير Fly
+
+@Composable
+private fun MemosDayBar(
+    invoices: InvoicesViewModel,
+    onOpenDays: () -> Unit,
+    onToday: () -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(Ph.accent.copy(alpha = 0.10f))
+                .clickable { onOpenDays() }
+                .padding(horizontal = 11.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Filled.DateRange, contentDescription = null, tint = Ph.accent, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(invoices.memoDayLabel, style = txt(13f, FontWeight.Bold, Ph.accent), maxLines = 1)
+            Spacer(Modifier.width(3.dp))
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = Ph.accent, modifier = Modifier.size(14.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        if (!invoices.isTodayMemos) {
+            Text(
+                "النهاردة",
+                style = txt(12f, FontWeight.Bold, Ph.ink),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Ph.soft)
+                    .clickable { onToday() }
+                    .padding(horizontal = 10.dp, vertical = 7.dp)
+            )
         }
     }
 }

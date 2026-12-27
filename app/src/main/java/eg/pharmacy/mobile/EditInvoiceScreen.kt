@@ -223,8 +223,7 @@ fun EditInvoiceScreen(
                 }
                 if (detail.printed) {
                     val clock = Format.clock(detail.printedAt)
-                    val whenText = if (clock.isEmpty()) "الفاتورة دي اتطبعّت قبل كده." else "الفاتورة دي اتطبعّت الساعة $clock."
-                    Banner(BannerKind.WARN, whenText + " الورقة اللي في إيدك هتفضل زي ما هي، وتقدر تطبعها تاني بعد الحفظ.")
+                    Banner(BannerKind.WARN, if (clock.isEmpty()) "اتطبعّت قبل كده" else "اتطبعّت الساعة $clock")
                     Spacer(Modifier.height(10.dp))
                 }
                 errorText?.let {

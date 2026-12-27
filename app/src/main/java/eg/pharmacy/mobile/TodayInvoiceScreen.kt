@@ -279,7 +279,7 @@ private fun HeaderCard(detail: InvoiceDetail, number: Int) {
             }
             if (!detail.exists) {
                 Spacer(Modifier.height(8.dp))
-                Banner(BannerKind.WARN, "ملف الـ PDF مش موجود على الكمبيوتر، والفاتورة متسجلة في يوم التحويل بس.")
+                Banner(BannerKind.WARN, "ملف الـ PDF مش موجود على الكمبيوتر")
             }
         }
     }
@@ -340,8 +340,6 @@ private fun ReprintCard(busy: Boolean, onPrint: () -> Unit) {
                 Spacer(Modifier.width(6.dp))
                 Text("اتعدّلت بعد الطباعة", style = txt(13.5f, FontWeight.Black, Ph.warn))
             }
-            Spacer(Modifier.height(6.dp))
-            Text("الورقة اللي طلعت قبل التعديل مش فيها التغيير.", style = txt(12f, FontWeight.Normal, Ph.ink))
             Spacer(Modifier.height(8.dp))
             SoftButton(
                 text = "اطبعها تاني",

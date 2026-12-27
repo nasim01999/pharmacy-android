@@ -103,8 +103,6 @@ fun BatchResultSheet(outcome: BatchOutcome, onOpen: (Int) -> Unit, onDismiss: ()
                 Card {
                     Column {
                         Text("${outcome.held} فاتورة محتجزة", style = txt(14f, FontWeight.Black, Ph.warn))
-                        Spacer(Modifier.height(4.dp))
-                        Text("مش هتتطبع: فيها سطر «مبيعات غير مشفّرة».", style = txt(12f, FontWeight.Normal, Ph.ink))
                     }
                 }
                 outcome.heldRows.forEach { row ->

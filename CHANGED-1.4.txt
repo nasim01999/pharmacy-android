@@ -1,0 +1,17 @@
+الملفات اللي اتغيرت في 1.4 (الباقي زي 1.3):
+
+app/build.gradle.kts                  النسخة بقت 1.4
+.github/workflows/build.yml           اسم الـ APK بقى PharmacyMobile-1.4-<رقم البناء>.apk
+README.md                             قسم «الجديد في 1.4»
+app/src/main/java/eg/pharmacy/mobile/
+  Format.kt            dateKey: تاريخ المذكرة -> YYYY-MM-DD (بيقبل dd/MM/yyyy و ISO)
+  Api.kt               date= في /api/fly/memos + /api/fly/days (لو النسخة بتدعمها)
+  Store.kt             اليوم المعروض في صفحة Fly، فلتر اليوم، وبناء قايمة الأيام محليًا، الحد 500
+  MemosScreen.kt       زرار الأيام + شيت الأيام + «النهاردة» + عدّاد اليوم + تفريغ التحديد عند تغيير اليوم
+  ConnectScreen.kt     شيل سطر الشرح تحت اسم التطبيق
+  SettingsSheet.kt     شيل فقرة «عن التطبيق»
+  TodayScreen.kt       شيل شرح كارت المراقبة وتلميحات الشاشة الفاضية، وتقصير تنبيه التحديث الفاشل
+  TodayInvoiceScreen.kt  تقصير تنبيه «ملف الـ PDF مش موجود» وشيل شرح إعادة الطباعة
+  EditInvoiceScreen.kt تقصير تنبيه «اتطبعّت الساعة …»
+  HistoryScreen.kt     شيل تلميح السجل الفاضي
+  BatchResultSheet.kt  شيل سطر شرح الحجز

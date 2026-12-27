@@ -308,7 +308,9 @@ data class TodayInvoice(
     val printedAt: String,
     val editedAt: String,
     val changedAfterPrint: Boolean,
-    val held: Boolean
+    val held: Boolean,
+    /** الاسم العربي اتحوّل بحرف مش متأكد منه (البرنامج 1.0.48+) */
+    val nameGuess: Boolean
 ) {
     /** «تم الطباعة · 18:22» أو «تم الطباعة» لو الوقت مش موجود */
     val printedTag: String
@@ -343,7 +345,8 @@ data class TodayInvoice(
             printedAt = Json.str(json.opt("printed_at")),
             editedAt = Json.str(json.opt("edited_at")),
             changedAfterPrint = Json.bool(json.opt("changed_after_print")),
-            held = Json.bool(json.opt("held"))
+            held = Json.bool(json.opt("held")),
+            nameGuess = Json.bool(json.opt("name_guess"))
         )
     }
 }
@@ -466,6 +469,47 @@ data class DaySummary(
             printed = Json.int(json.opt("printed")),
             unprinted = Json.int(json.opt("unprinted")),
             authoritative = true
+        )
+    }
+}
+
+// MARK: - ملخص أيام فواتير Fly (البرنامج على الكمبيوتر 1.0.47+)
+
+data class FlyDay(
+    val date: String,
+    val count: Int,
+    val total: Double,
+    val converted: Int,
+    val printed: Int,
+    val unprinted: Int
+) {
+    /** بنحوّله لشكل اليوم اللي شاشة الأيام بتفهمه */
+    fun summary(): DaySummary = DaySummary(
+        date = date,
+        count = count,
+        total = total,
+        printed = printed,
+        unprinted = unprinted,
+        authoritative = true
+    )
+
+    companion object {
+        fun from(json: JSONObject) = FlyDay(
+            date = Json.str(json.opt("date")),
+            count = Json.int(json.opt("count")),
+            total = Json.dbl(json.opt("total")),
+            converted = Json.int(json.opt("converted")),
+            printed = Json.int(json.opt("printed")),
+            unprinted = Json.int(json.opt("unprinted"))
+        )
+    }
+}
+
+data class FlyDaysResult(val today: String, val days: List<FlyDay>) {
+    companion object {
+        fun from(json: JSONObject) = FlyDaysResult(
+            today = Json.str(json.opt("today")),
+            days = Json.list(json.opt("days")).map { FlyDay.from(it) }.filter { it.date.isNotEmpty() }
         )
     }
 }

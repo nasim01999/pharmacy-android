@@ -143,10 +143,7 @@ fun HistoryScreen(session: SessionViewModel, invoices: InvoicesViewModel, today:
                             if (invoices.history.isEmpty()) {
                                 if (state == LoadState.Loaded) {
                                     item {
-                                        EmptyCard(
-                                            title = "مفيش فواتير في السجل",
-                                            hint = "كل فاتورة بتتعمل من البرنامج أو من الموبايل بتتحفظ هنا."
-                                        )
+                                        EmptyCard(title = "مفيش فواتير في السجل")
                                     }
                                 } else {
                                     items(3) { SkeletonCard(lines = 2) }

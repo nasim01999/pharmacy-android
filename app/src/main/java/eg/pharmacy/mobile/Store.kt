@@ -29,6 +29,95 @@ class InvoicesViewModel(app: Application) : AndroidViewModel(app) {
     var query by mutableStateOf("")
     var company by mutableStateOf("")
 
+    /** تاريخ الكمبيوتر زي ما /api/fly/days بيقوله (أصدق من تاريخ الموبايل) */
+    var serverToday by mutableStateOf(Format.todayKey())
+        private set
+    /** اليوم المعروض في صفحة فواتير Fly (YYYY-MM-DD). الافتراضي النهاردة */
+    var memoDay by mutableStateOf(Format.todayKey())
+        private set
+    /** هل المستخدم اختار يوم بنفسه؟ لو لأ، بنمشي على تاريخ الكمبيوتر */
+    private var dayChosen = false
+    var memoDays by mutableStateOf<List<DaySummary>>(emptyList())
+        private set
+
+    /** المذكرات زي ما جت من الكمبيوتر، قبل فلتر اليوم */
+    private var rawMemos: List<Memo> = emptyList()
+
+    val isTodayMemos: Boolean get() = memoDay == serverToday
+
+    val memoDayLabel: String get() = if (isTodayMemos) "النهاردة" else Format.dayLabel(memoDay)
+
+    /** لو ولا مذكرة ليها تاريخ مفهوم، بنعرض الكل بدل ما الشاشة تبقى فاضية */
+    private val canFilterByDay: Boolean get() = rawMemos.any { Format.dateKey(it.time).isNotEmpty() }
+
+    fun openMemoDay(day: String) {
+        memoDay = day
+        dayChosen = true
+        applyDayFilter()
+    }
+
+    /** رجوع للنهاردة بتاع الكمبيوتر */
+    fun backToToday() {
+        memoDay = serverToday
+        dayChosen = false
+        applyDayFilter()
+    }
+
+    private fun applyDayFilter() {
+        memos = if (canFilterByDay) rawMemos.filter { Format.dateKey(it.time) == memoDay } else rawMemos
+    }
+
+    /** ملخص الأيام من /api/fly/days، ولو النسخة قديمة (404) بنبنيه من المذكرات اللي معانا */
+    suspend fun loadMemoDays(api: ApiClient) {
+        try {
+            val result = api.flyDays(limit = 30)
+            if (result.days.isNotEmpty() || result.today.isNotEmpty()) {
+                if (result.today.isNotEmpty()) {
+                    serverToday = result.today
+                    // لسه ماختارش يوم بنفسه: بنفتح على تاريخ الكمبيوتر
+                    if (!dayChosen) memoDay = result.today
+                }
+                memoDays = result.days.map { it.summary() }.sortedByDescending { it.date }
+                if (memoDays.isEmpty()) {
+                    memoDays = listOf(
+                        DaySummary(serverToday, 0, 0.0, 0, 0, true)
+                    )
+                }
+                return
+            }
+        } catch (e: ApiException) {
+            // 404 = نسخة قديمة من البرنامج: بنكمّل بالبناء المحلي
+            // 401 = الكود بقى غلط، وده بيتعالج في الشاشة
+            if (e.isUnauthorized) throw e
+        } catch (e: Exception) {
+            // أي حاجة تانية: برضه بنكمّل محليًا
+        }
+        buildMemoDaysLocally()
+    }
+
+    private fun buildMemoDaysLocally() {
+        val rows = LinkedHashMap<String, Int>()
+        rawMemos.forEach { memo ->
+            val key = Format.dateKey(memo.time)
+            if (key.isEmpty()) return@forEach
+            rows[key] = (rows[key] ?: 0) + 1
+        }
+        val today = serverToday
+        if (!rows.containsKey(today)) rows[today] = 0
+        memoDays = rows.entries
+            .map {
+                DaySummary(
+                    date = it.key,
+                    count = it.value,
+                    total = 0.0,
+                    printed = 0,
+                    unprinted = 0,
+                    authoritative = false
+                )
+            }
+            .sortedByDescending { it.date }
+    }
+
     var history by mutableStateOf<List<HistoryItem>>(emptyList())
         private set
     var historyState by mutableStateOf<LoadState>(LoadState.Idle)
@@ -48,7 +137,8 @@ class InvoicesViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun loadMemos(api: ApiClient, quiet: Boolean = false) {
         if (!quiet) listState = LoadState.Loading
         try {
-            memos = api.memos(query, company, limit = MEMOS_LIMIT)
+            rawMemos = api.memos(query, company, limit = MEMOS_LIMIT, date = memoDay)
+            applyDayFilter()
             listState = LoadState.Loaded
         } catch (e: Exception) {
             val text = (e as? ApiException)?.message ?: "مش قادر أجيب الفواتير"

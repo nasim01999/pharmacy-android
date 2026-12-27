@@ -1,0 +1,8 @@
+الملفات اللي اتغيرت في 1.4.2 (الباقي زي 1.4.1):
+
+app/build.gradle.kts                  النسخة بقت 1.4.2
+.github/workflows/build.yml           اسم الـ APK بقى PharmacyMobile-1.4.2-<رقم البناء>.apk
+README.md                             قسم «الجديد في 1.4.2»
+app/src/main/java/eg/pharmacy/mobile/
+  Models.kt            TodayInvoice.nameGuess من name_guess
+  TodayScreen.kt       تاج «اسم مشكوك» في صف الفاتورة جنب «راجع»

@@ -173,14 +173,27 @@ class ApiClient(
 
 suspend fun ApiClient.ping(): ServerInfo = ServerInfo.from(call("/api/ping", authorized = false))
 
-suspend fun ApiClient.memos(text: String, company: String, limit: Int = 60): List<Memo> {
+suspend fun ApiClient.memos(
+    text: String,
+    company: String,
+    limit: Int = 60,
+    date: String = ""
+): List<Memo> {
     val query = LinkedHashMap<String, String>()
     query["limit"] = limit.toString()
     val clean = text.trim()
     if (clean.isNotEmpty()) query["q"] = clean
     if (company.isNotEmpty()) query["company"] = company
+    // فلتر اليوم. لو النسخة على الكمبيوتر مابتعرفهوش، السيرفر بيتجاهله وبنفلتر على الموبايل
+    if (date.isNotEmpty()) query["date"] = date
     val data = call("/api/fly/memos", query = query)
     return Json.list(data.opt("items")).map { Memo.from(it) }
+}
+
+/** ملخص أيام فواتير Fly من البرنامج على الكمبيوتر (1.0.47+): الأحدث الأول، ومعاه تاريخ الكمبيوتر */
+suspend fun ApiClient.flyDays(limit: Int = 30): FlyDaysResult {
+    val data = call("/api/fly/days", query = mapOf("limit" to limit.toString()))
+    return FlyDaysResult.from(data)
 }
 
 suspend fun ApiClient.accounts(): List<AccountFilter> {

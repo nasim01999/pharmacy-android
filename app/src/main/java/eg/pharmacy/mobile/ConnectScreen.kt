@@ -93,12 +93,6 @@ fun ConnectScreen(session: SessionViewModel) {
             }
             Spacer(Modifier.height(10.dp))
             Text("فاتورة", style = txt(27f, FontWeight.Black, Ph.ink))
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "فواتير Fly اللي عليها ملاحظة، تتعدّل وتتطبع من الموبايل",
-                style = txt(13.5f, FontWeight.Normal, Ph.muted),
-                textAlign = TextAlign.Center
-            )
             Spacer(Modifier.height(8.dp))
         }
 

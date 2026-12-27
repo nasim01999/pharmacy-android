@@ -159,7 +159,7 @@ fun TodayScreen(
                             Column {
                                 Banner(
                                     BannerKind.WARN,
-                                    "آخر تحديث ناجح: ${Format.clock(today.lastGoodAt)}. الأرقام اللي تحت من الوقت ده، ومش متأكدين من اللي حصل بعديه."
+                                    "آخر تحديث ناجح: ${Format.clock(today.lastGoodAt)}"
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Banner(BannerKind.BAD, failed.message)
@@ -193,11 +193,7 @@ fun TodayScreen(
                         if (data.invoices.isEmpty()) {
                             item {
                                 EmptyCard(
-                                    title = if (today.isToday) "مفيش فواتير اتحوّلت النهاردة" else "مفيش فواتير في اليوم ده",
-                                    hint = if (today.isToday) {
-                                        if (data.watch.on) "أول ما ملف يتحوّل في المجلد، هيتحسب هنا."
-                                        else "ومراقبة المجلد متوقفة كمان، فمفيش حاجة بتتحوّل لوحدها."
-                                    } else ""
+                                    title = if (today.isToday) "مفيش فواتير اتحوّلت النهاردة" else "مفيش فواتير في اليوم ده"
                                 )
                             }
                         } else {
@@ -402,8 +398,6 @@ private fun WatchCard(data: TodayData) {
                 Spacer(Modifier.width(6.dp))
                 Text("مراقبة المجلد متوقفة", style = txt(14f, FontWeight.Black, Ph.bad))
             }
-            Spacer(Modifier.height(6.dp))
-            Text("البرنامج مش بيتابع مجلد التحويل، فالفواتير الجديدة مش هتتحوّل لوحدها.", style = txt(12.5f, FontWeight.Normal, Ph.ink))
             if (data.watch.folder.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 Text(data.watch.folder, style = txt(11f, FontWeight.Normal, Ph.muted), maxLines = 2)
@@ -460,8 +454,6 @@ private fun UnknownCard(files: List<TodayUnknown>) {
                 Spacer(Modifier.width(6.dp))
                 Text("ملفات مش معروفة (${files.size})", style = txt(13.5f, FontWeight.Black, Ph.ink))
             }
-            Spacer(Modifier.height(6.dp))
-            Text("البرنامج شاف الملفات دي في المجلد بس مش عارف يتحوّلها.", style = txt(11.5f, FontWeight.Normal, Ph.muted))
             Spacer(Modifier.height(6.dp))
             files.forEach { file ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -832,6 +824,7 @@ private data class RowTag(val text: String, val color: Color, val check: Boolean
 private fun invoiceTags(invoice: TodayInvoice): List<RowTag> {
     val tags = ArrayList<RowTag>()
     if (invoice.review.isNotEmpty()) tags.add(RowTag("راجع", Ph.warn, false))
+    if (invoice.nameGuess) tags.add(RowTag("اسم تقريبي", Ph.warn, false))
     when {
         invoice.held -> tags.add(RowTag("محتجز", Ph.bad, false))
         invoice.printed && invoice.changedAfterPrint -> tags.add(RowTag("تم الطباعة · اتعدّلت", Ph.warn, true))

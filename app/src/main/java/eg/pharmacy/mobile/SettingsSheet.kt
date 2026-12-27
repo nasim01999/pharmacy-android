@@ -97,11 +97,6 @@ fun SettingsSheet(session: SessionViewModel, onDismiss: () -> Unit) {
                     SectionLabel("عن التطبيق")
                     Spacer(Modifier.height(6.dp))
                     SettingRow("الإصدار", appVersion(context), ltr = true)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "فاتورة بيقرا فواتير Fly اللي عليها ملاحظة، ويعملها فاتورة General على الكمبيوتر ويطبعها على طابعة الصيدلية. الطباعة نفسها بتتنفّذ على الكمبيوتر.",
-                        style = txt(12f, FontWeight.Normal, Ph.muted)
-                    )
                 }
             }
         }
