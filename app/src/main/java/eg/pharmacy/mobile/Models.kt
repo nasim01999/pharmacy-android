@@ -829,6 +829,90 @@ data class BatchOutcome(
     }
 }
 
+// MARK: - البيعة بالباركود (البرنامج على الكمبيوتر 1.0.57+)
+
+data class SaleItem(
+    val code: String,
+    val name: String,
+    val price: Double,
+    val barcode: String,
+    val stock: Double?,
+    val foundBy: String
+) {
+    companion object {
+        fun from(json: JSONObject) = SaleItem(
+            code = Json.str(json.opt("code")),
+            name = Json.str(json.opt("name")),
+            price = Json.dbl(json.opt("price")),
+            barcode = Json.str(json.opt("barcode")),
+            stock = if (json.opt("stock") == null || json.opt("stock") == JSONObject.NULL) null else Json.dbl(json.opt("stock")),
+            foundBy = Json.str(json.opt("found_by"))
+        )
+    }
+}
+
+data class SaleAccount(val id: Int, val name: String) {
+    companion object {
+        fun from(json: JSONObject) = SaleAccount(
+            id = Json.int(json.opt("id")),
+            name = Json.str(json.opt("name"))
+        )
+    }
+}
+
+data class SaleConfig(
+    val dryRun: Boolean,
+    val missingSteps: List<String>,
+    val steps: List<String>,
+    val window: String,
+    val typer: String
+) {
+    companion object {
+        fun from(json: JSONObject) = SaleConfig(
+            dryRun = Json.bool(json.opt("dry_run")),
+            missingSteps = Json.strList(json.opt("missing_steps")),
+            steps = Json.strList(json.opt("steps")),
+            window = Json.str(json.opt("window")),
+            typer = Json.str(json.opt("typer"))
+        )
+    }
+}
+
+data class SaleResultLine(val code: String, val qty: Int, val name: String, val price: Double) {
+    companion object {
+        fun from(json: JSONObject) = SaleResultLine(
+            code = Json.str(json.opt("code")),
+            qty = Json.int(json.opt("qty")),
+            name = Json.str(json.opt("name")),
+            price = Json.dbl(json.opt("price"))
+        )
+    }
+}
+
+data class SaleResult(
+    val saleId: String,
+    val account: String,
+    val note: String,
+    val dryRun: Boolean,
+    val typed: Int,
+    val steps: List<String>,
+    val message: String,
+    val lines: List<SaleResultLine>
+) {
+    companion object {
+        fun from(json: JSONObject) = SaleResult(
+            saleId = Json.str(json.opt("sale_id")),
+            account = Json.str(json.opt("account")),
+            note = Json.str(json.opt("note")),
+            dryRun = Json.bool(json.opt("dry_run")),
+            typed = Json.int(json.opt("typed")),
+            steps = Json.strList(json.opt("steps")),
+            message = Json.str(json.opt("message")),
+            lines = Json.list(json.opt("lines")).map { SaleResultLine.from(it) }
+        )
+    }
+}
+
 // MARK: - اقتراح اسم الصنف (من /api/items على الكمبيوتر)
 
 data class ItemSuggestion(

@@ -1,0 +1,11 @@
+الملفات اللي اتغيرت في 1.5 (الباقي زي 1.4.3):
+
+app/build.gradle.kts                  النسخة بقت 1.5
+.github/workflows/build.yml           اسم الـ APK بقى PharmacyMobile-1.5-<رقم البناء>.apk
+README.md                             قسم «الجديد في 1.5: البيعة بالباركود»
+app/src/main/java/eg/pharmacy/mobile/
+  Sale.kt              جديد: سلة البيعة وحالتها (نقدي/آجل، الملاحظة، رقم البيعة، الإرسال)
+  SaleScreen.kt        جديد: شاشة البيعة (كاميرا + كود يدوي + السلة + علبة/جزء + الحساب + شيت النتيجة)
+  Models.kt            SaleItem / SaleAccount / SaleConfig / SaleResult
+  Api.kt               barcode / saleAccounts / saleConfig / submitSale
+  MainActivity.kt      تاب «بيعة» في الشريط تحت

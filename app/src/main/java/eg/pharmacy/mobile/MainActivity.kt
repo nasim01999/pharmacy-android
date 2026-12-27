@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -63,6 +64,7 @@ fun App() {
     val invoices: InvoicesViewModel = viewModel()
     val today: TodayViewModel = viewModel()
     val items: ItemsViewModel = viewModel()
+    val sale: SaleViewModel = viewModel()
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) { session.bootstrap() }
@@ -80,21 +82,22 @@ fun App() {
 
     Box(Modifier.fillMaxSize().background(Ph.bg)) {
         if (session.connected) {
-            MainTabs(session, invoices, today, items)
+            MainTabs(session, invoices, today, items, sale)
         } else {
             ConnectScreen(session)
         }
     }
 }
 
-private val tabRoutes = listOf("today", "memos", "history")
+private val tabRoutes = listOf("today", "memos", "sale", "history")
 
 @Composable
 private fun MainTabs(
     session: SessionViewModel,
     invoices: InvoicesViewModel,
     today: TodayViewModel,
-    items: ItemsViewModel
+    items: ItemsViewModel,
+    sale: SaleViewModel
 ) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
@@ -131,6 +134,18 @@ private fun MainTabs(
                         label = { Text("الفواتير", style = txt(11f, FontWeight.Bold, if (route == "memos") Ph.accent else Ph.muted)) }
                     )
                     NavigationBarItem(
+                        selected = route == "sale",
+                        onClick = {
+                            nav.navigate("sale") {
+                                popUpTo("today") { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        icon = { TabIcon(Icons.Filled.ShoppingCart) },
+                        label = { Text("بيعة", style = txt(11f, FontWeight.Bold, if (route == "sale") Ph.accent else Ph.muted)) }
+                    )
+                    NavigationBarItem(
                         selected = route == "history",
                         onClick = {
                             nav.navigate("history") {
@@ -162,6 +177,9 @@ private fun MainTabs(
                         onOpenTicket = { id -> nav.navigate("ticket/$id") },
                         onOpenInvoice = { number -> nav.navigate("invoice/$number") }
                     )
+                }
+                composable("sale") {
+                    SaleScreen(session, sale)
                 }
                 composable("history") {
                     HistoryScreen(session, invoices, today)

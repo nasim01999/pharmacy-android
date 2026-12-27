@@ -190,6 +190,48 @@ suspend fun ApiClient.memos(
     return Json.list(data.opt("items")).map { Memo.from(it) }
 }
 
+/** صنف واحد بالباركود أو الكود */
+suspend fun ApiClient.barcode(code: String): SaleItem {
+    val data = call("/api/fly/barcode", query = mapOf("code" to code))
+    return SaleItem.from(Json.obj(data.opt("item")))
+}
+
+/** الحسابات اللي ينفع عليها البيع الآجل */
+suspend fun ApiClient.saleAccounts(): List<SaleAccount> {
+    val data = call("/api/fly/sale/accounts")
+    return Json.list(data.opt("items")).map { SaleAccount.from(it) }.filter { it.name.isNotEmpty() }
+}
+
+/** إعدادات شاشة المبيعات: هل التجربة جافة، وإيه الخطوات الناقصة */
+suspend fun ApiClient.saleConfig(): SaleConfig =
+    SaleConfig.from(call("/api/fly/sale/config"))
+
+/** تسجيل بيعة: الكمبيوتر بيكتبها في شاشة المبيعات في Fly */
+suspend fun ApiClient.submitSale(
+    id: String,
+    mode: String,
+    account: String,
+    note: String,
+    lines: List<SaleLineInput>
+): SaleResult {
+    val array = JSONArray()
+    lines.forEach { line ->
+        array.put(
+            JSONObject()
+                .put("code", line.code)
+                .put("qty", line.qty)
+                .put("unit", line.unit)
+        )
+    }
+    val body = JSONObject()
+        .put("id", id)
+        .put("mode", mode)
+        .put("account", account)
+        .put("note", note)
+        .put("lines", array)
+    return SaleResult.from(call("/api/fly/sale", method = "POST", body = body))
+}
+
 /** ملخص أيام فواتير Fly من البرنامج على الكمبيوتر (1.0.47+): الأحدث الأول، ومعاه تاريخ الكمبيوتر */
 suspend fun ApiClient.flyDays(limit: Int = 30): FlyDaysResult {
     val data = call("/api/fly/days", query = mapOf("limit" to limit.toString()))
