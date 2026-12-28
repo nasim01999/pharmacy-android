@@ -366,7 +366,9 @@ data class TodayInvoice(
     val changedAfterPrint: Boolean,
     val held: Boolean,
     /** الاسم العربي اتحوّل بحرف مش متأكد منه (البرنامج 1.0.48+) */
-    val nameGuess: Boolean
+    val nameGuess: Boolean,
+    /** فاتورة ملغية: مش بتتحدد ولا بتتطبع */
+    val cancelled: Boolean
 ) {
     /** «تم الطباعة · 18:22» أو «تم الطباعة» لو الوقت مش موجود */
     val printedTag: String
@@ -402,7 +404,8 @@ data class TodayInvoice(
             editedAt = Json.str(json.opt("edited_at")),
             changedAfterPrint = Json.bool(json.opt("changed_after_print")),
             held = Json.bool(json.opt("held")),
-            nameGuess = Json.bool(json.opt("name_guess"))
+            nameGuess = Json.bool(json.opt("name_guess")),
+            cancelled = Json.bool(json.opt("cancelled"))
         )
     }
 }
@@ -457,7 +460,7 @@ data class TodayData(
     val reviewCount: Int get() = review.size
     val heldCount: Int get() = invoices.count { it.held }
     val printedCount: Int get() = invoices.count { it.printed }
-    val waitingCount: Int get() = invoices.count { !it.printed && !it.held }
+    val waitingCount: Int get() = invoices.count { !it.printed && !it.held && !it.cancelled }
 
     companion object {
         fun from(json: JSONObject): TodayData {

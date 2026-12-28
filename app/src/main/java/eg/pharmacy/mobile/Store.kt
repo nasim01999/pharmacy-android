@@ -341,32 +341,41 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
             return all.filter { it.company == company }
         }
 
-    val allVisibleSelected: Boolean
-        get() {
-            val visible = visibleInvoices
-            return visible.isNotEmpty() && visible.all { selected.contains(it.number) }
-        }
-
-    /** اللي محتاج طباعة: ماتطبعش، أو اتطبع وبعدين اتعدّل. المحتجز مستثنى. */
+    /**
+     * اللي «تحديد الكل» بياخده: اللي لسه ماتطبعش بس.
+     * المطبوع والمحتجز والملغي مش بيتحددوا مع الكل، لكن المطبوع ليه علبة اختيار عادي
+     * عشان لو حب يحدده بإيده ويطبعه تاني (زي الكمبيوتر في 1.0.76).
+     */
     val unprintedVisible: List<TodayInvoice>
-        get() = visibleInvoices.filter { !it.held && (!it.printed || it.changedAfterPrint) }
+        get() = visibleInvoices.filter { !it.printed && !it.held && !it.cancelled }
 
     val heldCount: Int get() = visibleInvoices.count { it.held }
     val unprintedVisibleCount: Int get() = unprintedVisible.size
-    val allVisiblePrinted: Boolean get() = visibleInvoices.isNotEmpty() && unprintedVisibleCount == 0
+
+    /** كل اللي ممكن يتحدد مع الكل متحدد فعلاً */
+    val allSelectableSelected: Boolean
+        get() = unprintedVisible.isNotEmpty() && unprintedVisible.all { selected.contains(it.number) }
 
     val selectedCount: Int get() = visibleInvoices.count { selected.contains(it.number) }
     val selectedTotal: Double get() = visibleInvoices.filter { selected.contains(it.number) }.sumOf { it.total }
 
+    /** كام واحدة من المحدد ده كانت مطبوعة قبل كده (اتحددت بالإيد) */
+    val selectedPrintedCount: Int get() = visibleInvoices.count { selected.contains(it.number) && it.printed }
+
     fun toggle(number: Int) {
-        val invoice = visibleInvoices.firstOrNull { it.number == number }
-        if (invoice != null && invoice.held) return
+        val invoice = visibleInvoices.firstOrNull { it.number == number } ?: return
+        if (invoice.held || invoice.cancelled) return
         selected = if (selected.contains(number)) selected - number else selected + number
     }
 
+    /** تحديد الكل = غير المطبوعة بس. الإلغاء بيمسح كل المحدد (حتى اللي اتحدد بالإيد). */
     fun setAllVisible(on: Boolean) {
         val current = selected.toMutableSet()
-        visibleInvoices.forEach { if (!it.held) { if (on) current.add(it.number) else current.remove(it.number) } }
+        if (on) {
+            unprintedVisible.forEach { current.add(it.number) }
+        } else {
+            visibleInvoices.forEach { current.remove(it.number) }
+        }
         selected = current
     }
 

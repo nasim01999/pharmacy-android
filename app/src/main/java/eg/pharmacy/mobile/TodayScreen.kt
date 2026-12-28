@@ -523,27 +523,24 @@ private fun CompanyChip(title: String, count: Int, selected: Boolean, onClick: (
 
 @Composable
 private fun SelectRow(today: TodayViewModel, haptics: Haptics) {
+    val selectable = today.unprintedVisibleCount
     val title = when {
-        today.allVisibleSelected -> "إلغاء تحديد الكل"
-        today.allVisiblePrinted -> "تحديد الكل"
-        else -> "تحديد غير المطبوعة (${today.unprintedVisibleCount})"
+        selectable == 0 -> "كله مطبوع"
+        today.allSelectableSelected -> "إلغاء التحديد"
+        else -> "تحديد غير المطبوعة ($selectable)"
     }
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
-            modifier = Modifier.clickable {
+            modifier = Modifier.clickable(enabled = selectable > 0) {
                 haptics.tap()
-                when {
-                    today.allVisibleSelected -> today.setAllVisible(false)
-                    today.allVisiblePrinted -> today.setAllVisible(true)
-                    else -> today.selectUnprinted()
-                }
+                if (today.allSelectableSelected) today.setAllVisible(false) else today.selectUnprinted()
             },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            CheckBox(today.allVisibleSelected)
+            CheckBox(today.allSelectableSelected)
             Spacer(Modifier.width(7.dp))
             Text(title, style = txt(12.5f, FontWeight.Bold, Ph.ink))
         }
@@ -565,11 +562,11 @@ private fun TodayInvoiceRow(
         Row(verticalAlignment = Alignment.Top) {
             Box(
                 modifier = Modifier
-                    .clickable(enabled = !invoice.held) { onToggle() }
+                    .clickable(enabled = !invoice.held && !invoice.cancelled) { onToggle() }
                     .padding(top = 2.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (invoice.held) {
+                if (invoice.held || invoice.cancelled) {
                     Box(Modifier.size(23.dp).clip(RoundedCornerShape(7.dp)).background(Ph.line.copy(alpha = 0.5f)))
                 } else {
                     CheckBox(selected)
@@ -644,6 +641,14 @@ private fun PrintBar(
                     Spacer(Modifier.width(2.dp))
                     Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = Ph.ink, modifier = Modifier.size(14.dp))
                 }
+            }
+            if (today.selectedPrintedCount > 0) {
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    "منهم ${today.selectedPrintedCount} مطبوعين قبل كده — هيطبعوا تاني",
+                    style = txt(11f, FontWeight.Bold, Ph.warn),
+                    maxLines = 2
+                )
             }
             Spacer(Modifier.height(8.dp))
             Row {
@@ -826,6 +831,7 @@ private fun invoiceTags(invoice: TodayInvoice): List<RowTag> {
     if (invoice.review.isNotEmpty()) tags.add(RowTag("راجع", Ph.warn, false))
     if (invoice.nameGuess) tags.add(RowTag("اسم تقريبي", Ph.warn, false))
     when {
+        invoice.cancelled -> tags.add(RowTag("ملغية", Ph.muted, false))
         invoice.held -> tags.add(RowTag("محتجز", Ph.bad, false))
         invoice.printed && invoice.changedAfterPrint -> tags.add(RowTag("تم الطباعة · اتعدّلت", Ph.warn, true))
         invoice.printed -> tags.add(RowTag(invoice.printedTag, Ph.good, true))
