@@ -1,7 +1,0 @@
-الملفات اللي اتغيرت في 1.4.3 (الباقي زي 1.4.2):
-
-app/build.gradle.kts                  النسخة بقت 1.4.3
-.github/workflows/build.yml           اسم الـ APK بقى PharmacyMobile-1.4.3-<رقم البناء>.apk
-README.md                             التاج بقى «اسم تقريبي»
-app/src/main/java/eg/pharmacy/mobile/
-  TodayScreen.kt       نص التاج في صف فاتورة اليوم: «اسم تقريبي»
