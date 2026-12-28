@@ -31,7 +31,12 @@ import androidx.compose.ui.unit.dp
 /** نتيجة «حوّل واطبع» لمجموعة مذكرات: اللي اتطبع، واللي محتجز ومحتاج تعديل. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BatchResultSheet(outcome: BatchOutcome, onOpen: (Int) -> Unit, onDismiss: () -> Unit) {
+fun BatchResultSheet(
+    outcome: BatchOutcome,
+    onOpen: (Int) -> Unit,
+    onConfirmDuplicates: (List<Int>) -> Unit,
+    onDismiss: () -> Unit
+) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = Ph.bg) {
         Column(
@@ -134,9 +139,40 @@ fun BatchResultSheet(outcome: BatchOutcome, onOpen: (Int) -> Unit, onDismiss: ()
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
-                            SoftButton(text = "افتح وعدّلها", height = 42, icon = PhIcons.docOnDoc) {
+                            SoftButton(text = "افتح وعدّلها", icon = PhIcons.docOnDoc) {
                                 onOpen(row.number)
                             }
+                        }
+                    }
+                }
+            }
+
+            if (outcome.duplicateRows.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Card {
+                    Column {
+                        Text("${outcome.duplicateRows.size} مذكرة معمول لها فاتورة قبل كده", style = txt(13.5f, FontWeight.Black, Ph.warn))
+                        outcome.duplicateRows.forEach { row ->
+                            Spacer(Modifier.height(6.dp))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Ph.warnBG)
+                                    .padding(9.dp)
+                            ) {
+                                Text(
+                                    if (row.number > 0) "مذكرة #${row.ticketID} · فاتورة #${row.number}" else "مذكرة #${row.ticketID}",
+                                    style = txt(12.5f, FontWeight.Bold, Ph.ink)
+                                )
+                                if (row.patient.isNotEmpty()) {
+                                    Text(row.patient, style = txt(11.5f, FontWeight.Normal, Ph.muted))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(9.dp))
+                        SoftButton(text = "اعملهم برضه") {
+                            onConfirmDuplicates(outcome.duplicateRows.map { it.ticketID })
                         }
                     }
                 }

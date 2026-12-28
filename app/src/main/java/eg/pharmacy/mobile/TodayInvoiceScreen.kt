@@ -58,6 +58,9 @@ fun TodayInvoiceScreen(
     var note by remember { mutableStateOf<String?>(null) }
     var noteKind by remember { mutableStateOf(BannerKind.INFO) }
     var busy by remember { mutableStateOf(false) }
+    var showPreview by remember { mutableStateOf(false) }
+    var previewPdf by remember { mutableStateOf<ByteArray?>(null) }
+    var previewError by remember { mutableStateOf<String?>(null) }
 
     fun load() {
         val api = session.api ?: return
@@ -125,20 +128,15 @@ fun TodayInvoiceScreen(
 
     fun openPdf() {
         val api = session.api ?: return
+        previewPdf = null
+        previewError = null
+        showPreview = true
         scope.launch {
             busy = true
             try {
-                val bytes = api.pdf(number)
-                val failure = Pdf.open(context, bytes, number)
-                if (failure != null) {
-                    noteKind = BannerKind.BAD
-                    note = failure
-                } else {
-                    note = null
-                }
+                previewPdf = api.pdf(number)
             } catch (e: Exception) {
-                noteKind = BannerKind.BAD
-                note = session.message(e)
+                previewError = session.message(e)
             }
             busy = false
         }
@@ -164,7 +162,7 @@ fun TodayInvoiceScreen(
         )
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 14.dp)
                 .padding(top = 10.dp, bottom = 24.dp)
@@ -180,7 +178,7 @@ fun TodayInvoiceScreen(
             error?.let {
                 Banner(BannerKind.BAD, it)
                 Spacer(Modifier.height(10.dp))
-                SoftButton(text = "جرّب تاني", height = 44) { load() }
+                SoftButton(text = "جرّب تاني") { load() }
                 Spacer(Modifier.height(10.dp))
             }
             val current = detail
@@ -192,15 +190,15 @@ fun TodayInvoiceScreen(
                 HeaderCard(current, number)
                 if (current.held) {
                     Spacer(Modifier.height(10.dp))
-                    HeldCard(current) { onEdit() }
+                    HeldCard(current)
                 }
                 if (justUnheld) {
                     Spacer(Modifier.height(10.dp))
-                    UnheldCard(busy) { reprint() }
+                    UnheldCard()
                 }
                 if (current.changedAfterPrint) {
                     Spacer(Modifier.height(10.dp))
-                    ReprintCard(busy) { reprint() }
+                    ReprintCard()
                 }
                 if (current.review.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
@@ -208,17 +206,72 @@ fun TodayInvoiceScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 ItemsCard(current)
-                Spacer(Modifier.height(12.dp))
-                GhostButton(
-                    text = "عرض الـ PDF",
-                    icon = PhIcons.doc,
-                    loading = busy,
-                    enabled = !busy && current.exists,
-                    onClick = { openPdf() }
+                if (current.held || justUnheld || current.changedAfterPrint) {
+                    Spacer(Modifier.height(12.dp))
+                    GhostButton(
+                        text = "عرض الـ PDF",
+                        icon = PhIcons.doc,
+                        loading = busy,
+                        enabled = !busy && current.exists,
+                        onClick = { openPdf() }
+                    )
+                }
+                InvoicePreviewHost(
+                    show = showPreview,
+                    title = "فاتورة #$number",
+                    pdf = previewPdf,
+                    error = previewError,
+                    onDismiss = {
+                        showPreview = false
+                        previewPdf = null
+                        previewError = null
+                    }
                 )
             }
         }
+
+        // الزر الأساسي ثابت تحت الشاشة، في متناول الإبهام
+        val bottom = detail
+        if (bottom != null) {
+            Column(Modifier.fillMaxWidth().background(Ph.bg)) {
+                DividerLine()
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    when {
+                        bottom.held -> PrimaryButton(text = "عدّلها", icon = PhIcons.docOnDoc) { onEdit() }
+                        justUnheld -> PrimaryButton(
+                            text = "اطبعها دلوقتي",
+                            loading = busy,
+                            enabled = !busy,
+                            icon = PhIcons.printer
+                        ) { reprint() }
+                        bottom.changedAfterPrint -> PrimaryButton(
+                            text = "اطبعها تاني",
+                            loading = busy,
+                            enabled = !busy,
+                            icon = PhIcons.printer
+                        ) { reprint() }
+                        else -> PrimaryButton(
+                            text = "عرض الـ PDF",
+                            loading = busy,
+                            enabled = !busy && bottom.exists,
+                            icon = PhIcons.doc
+                        ) { openPdf() }
+                    }
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun InvoicePreviewHost(
+    show: Boolean,
+    title: String,
+    pdf: ByteArray?,
+    error: String?,
+    onDismiss: () -> Unit
+) {
+    if (show) PdfPreviewSheet(title = title, pdf = pdf, error = error, onDismiss = onDismiss)
 }
 
 @Composable
@@ -286,7 +339,7 @@ private fun HeaderCard(detail: InvoiceDetail, number: Int) {
 }
 
 @Composable
-private fun HeldCard(detail: InvoiceDetail, onEdit: () -> Unit) {
+private fun HeldCard(detail: InvoiceDetail) {
     Card {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -307,48 +360,25 @@ private fun HeldCard(detail: InvoiceDetail, onEdit: () -> Unit) {
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            SoftButton(text = "عدّلها", height = 44, icon = PhIcons.docOnDoc, onClick = onEdit)
+
         }
     }
 }
 
 @Composable
-private fun UnheldCard(busy: Boolean, onPrint: () -> Unit) {
+private fun UnheldCard() {
     Card {
-        Column {
-            Text("اتشالت الحجز، بقت جاهزة للطباعة", style = txt(13.5f, FontWeight.Black, Ph.good))
-            Spacer(Modifier.height(8.dp))
-            SoftButton(
-                text = "اطبعها دلوقتي",
-                height = 44,
-                loading = busy,
-                enabled = !busy,
-                icon = PhIcons.printer,
-                onClick = onPrint
-            )
-        }
+        Text("اتشالت الحجز، بقت جاهزة للطباعة", style = txt(13.5f, FontWeight.Black, Ph.good))
     }
 }
 
 @Composable
-private fun ReprintCard(busy: Boolean, onPrint: () -> Unit) {
+private fun ReprintCard() {
     Card {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Warning, contentDescription = null, tint = Ph.warn, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("اتعدّلت بعد الطباعة", style = txt(13.5f, FontWeight.Black, Ph.warn))
-            }
-            Spacer(Modifier.height(8.dp))
-            SoftButton(
-                text = "اطبعها تاني",
-                height = 44,
-                loading = busy,
-                enabled = !busy,
-                icon = PhIcons.printer,
-                onClick = onPrint
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Warning, contentDescription = null, tint = Ph.warn, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("اتعدّلت بعد الطباعة", style = txt(13.5f, FontWeight.Black, Ph.warn))
         }
     }
 }

@@ -103,10 +103,10 @@ fun MemosScreen(
         load(true)
     }
 
-    fun runBatch() {
+    fun runBatch(confirmDuplicates: Boolean = false, onlyIds: List<Int>? = null) {
         val api = session.api ?: return
-        if (running || picked.isEmpty()) return
-        val ids = picked.sorted()
+        val ids = onlyIds ?: picked.sorted()
+        if (running || ids.isEmpty()) return
         if (ids.size > 50) {
             batchError = "أقصى عدد في المرة الواحدة 50 مذكرة. قلّل التحديد وجرّب تاني."
             return
@@ -115,7 +115,12 @@ fun MemosScreen(
             running = true
             batchError = null
             try {
-                val result = api.batchConvert(ids, doPrint = true, size = batchSize)
+                val result = api.batchConvert(
+                    ids,
+                    doPrint = true,
+                    size = batchSize,
+                    confirmDuplicate = confirmDuplicates
+                )
                 running = false
                 outcome = result
                 selecting = false
@@ -225,7 +230,7 @@ fun MemosScreen(
                                 if (invoices.memos.isEmpty()) {
                                     Banner(BannerKind.BAD, state.message)
                                     Spacer(Modifier.height(10.dp))
-                                    SoftButton(text = "جرّب تاني", height = 44) { load(false) }
+                                    SoftButton(text = "جرّب تاني") { load(false) }
                                 } else {
                                     Banner(BannerKind.WARN, state.message)
                                 }
@@ -348,12 +353,20 @@ fun MemosScreen(
     }
 
     outcome?.let { result ->
-        BatchResultSheet(result, onOpen = { number ->
-            outcome = null
-            selecting = false
-            picked = emptySet()
-            onOpenInvoice(number)
-        }, onDismiss = { outcome = null })
+        BatchResultSheet(
+            outcome = result,
+            onOpen = { number ->
+                outcome = null
+                selecting = false
+                picked = emptySet()
+                onOpenInvoice(number)
+            },
+            onConfirmDuplicates = { ids ->
+                outcome = null
+                runBatch(confirmDuplicates = true, onlyIds = ids)
+            },
+            onDismiss = { outcome = null }
+        )
     }
 }
 

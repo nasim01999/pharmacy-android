@@ -55,6 +55,8 @@ fun GeneralEditScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var alertText by remember { mutableStateOf<String?>(null) }
     var loadedOnce by remember { mutableStateOf(false) }
+    var duplicate by remember { mutableStateOf<DuplicateInfo?>(null) }
+    var duplicatePrint by remember { mutableStateOf(true) }
 
     fun load(force: Boolean) {
         val api = session.api ?: return
@@ -77,7 +79,7 @@ fun GeneralEditScreen(
 
     val grandTotal = rows.sumOf { it.lineTotal }
 
-    fun submit(doPrint: Boolean) {
+    fun submit(doPrint: Boolean, confirmDuplicate: Boolean = false) {
         val api = session.api ?: return
         if (busy) return
         val payload = ArrayList<GeneralRow>()
@@ -113,7 +115,8 @@ fun GeneralEditScreen(
                     rows = payload,
                     client = client.trim(),
                     doPrint = doPrint,
-                    size = size
+                    size = size,
+                    confirmDuplicate = confirmDuplicate
                 )
                 invoices.remember(made)
                 invoices.invalidate(ticketID)
@@ -123,6 +126,19 @@ fun GeneralEditScreen(
                 invoices.loadMemos(api, quiet = true)
                 today.load(api, quiet = true) { err -> session.message(err) }
                 onDone(made.number)
+            } catch (e: ApiException) {
+                busy = false
+                if (e.status == 409 && (e.code == "duplicate_invoice" ||
+                        e.payload?.optJSONObject("duplicate") != null)) {
+                    // الكمبيوتر شاف نفس الموافقة/البصمة قبل كده: بنسأله الأول
+                    duplicate = DuplicateInfo.from(e.payload?.optJSONObject("duplicate"))
+                        ?: DuplicateInfo("", 0, "", "")
+                    duplicatePrint = doPrint
+                    haptics.tap()
+                    return@launch
+                }
+                haptics.error()
+                error = session.message(e)
             } catch (e: Exception) {
                 busy = false
                 haptics.error()
@@ -168,7 +184,7 @@ fun GeneralEditScreen(
                 Spacer(Modifier.height(10.dp))
                 Banner(BannerKind.BAD, it)
                 Spacer(Modifier.height(8.dp))
-                SoftButton(text = "جرّب تاني", height = 44) { load(true) }
+                SoftButton(text = "جرّب تاني") { load(true) }
             }
             Spacer(Modifier.height(10.dp))
             Card {
@@ -249,6 +265,23 @@ fun GeneralEditScreen(
                 SoftButton(text = "إنشاء بدون طباعة", enabled = !busy) { submit(false) }
             }
         }
+    }
+
+    duplicate?.let { info ->
+        AlertBox(
+            title = "فاتورة مكررة",
+            message = if (info.detail.isEmpty())
+                "الفاتورة دي اتعملت قبل كده. تعملها تاني؟"
+            else
+                "الفاتورة دي اتعملت قبل كده: ${info.detail}. تعملها تاني؟",
+            confirmText = "اعملها برضه",
+            dismissText = "سيبها",
+            onConfirm = {
+                duplicate = null
+                submit(duplicatePrint, confirmDuplicate = true)
+            },
+            onDismiss = { duplicate = null }
+        )
     }
 
     alertText?.let { text ->

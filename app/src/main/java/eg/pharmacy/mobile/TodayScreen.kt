@@ -164,7 +164,7 @@ fun TodayScreen(
                                 Spacer(Modifier.height(6.dp))
                                 Banner(BannerKind.BAD, failed.message)
                                 Spacer(Modifier.height(8.dp))
-                                SoftButton(text = "جرّب تاني", height = 44) { load(false) }
+                                SoftButton(text = "جرّب تاني") { load(false) }
                             }
                         }
                     }
@@ -175,7 +175,7 @@ fun TodayScreen(
                                 Column {
                                     Banner(kind = BannerKind.BAD, text = state.message)
                                     Spacer(Modifier.height(10.dp))
-                                    SoftButton(text = "جرّب تاني", height = 44) { load(false) }
+                                    SoftButton(text = "جرّب تاني") { load(false) }
                                 }
                             }
                         } else {

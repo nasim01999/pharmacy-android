@@ -1,0 +1,12 @@
+الملفات اللي اتغيرت في 1.8 (الباقي زي 1.7):
+
+app/build.gradle.kts                  النسخة بقت 1.8
+.github/workflows/build.yml           اسم الـ APK بقى PharmacyMobile-1.8-<رقم البناء>.apk
+README.md                             قسم «الجديد في 1.8» + شرط نسخة الكمبيوتر 1.0.67
+app/src/main/java/eg/pharmacy/mobile/
+  Models.kt              DuplicateInfo (نوع/رقم/مريض/وقت) + BatchResultRow.isDuplicate + BatchOutcome.duplicateRows
+  Api.kt                 createInvoice و batchConvert بياخدوا confirmDuplicate وبيبعتوا "confirm_duplicate": true
+  GeneralEditScreen.kt   رد 409 duplicate_invoice بيعرض تحذير «فاتورة مكررة» مع بيانات الفاتورة القديمة،
+                         و«اعملها برضه» بيعيد نفس الطلب مع الموافقة، و«سيبها» بيقفل من غير أي حاجة
+  MemosScreen.kt         runBatch بياخد قائمة مذكرات محددة وعلامة موافقة (لإعادة تحويل المكرر بس)
+  BatchResultSheet.kt    قسم «معمول لها فاتورة قبل كده» + زرار «اعملهم برضه»

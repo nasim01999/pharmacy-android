@@ -1,0 +1,13 @@
+الملفات اللي اتغيرت في 1.6 (الباقي زي 1.4.3):
+
+app/build.gradle.kts                  النسخة بقت 1.6
+.github/workflows/build.yml           اسم الـ APK بقى PharmacyMobile-1.6-<رقم البناء>.apk
+README.md                             قسم «الجديد في 1.6» + ملاحظة إن شاشة البيعة اتشالت
+removed.txt                           الملفات والكود اللي اتشالوا، ومعاهم نتيجة الفحص
+app/src/main/java/eg/pharmacy/mobile/
+  Models.kt            Approval (الاسم، الحجم، الأيام الفاضلة، المسار) + approval في HistoryItem
+  Api.kt               pdfFrom(path): أي PDF على السيرفر بالتوكن، والمسار النسبي بيتحسب من عنوان الكمبيوتر
+  PdfPreview.kt        جديد: معاينة PDF جوه التطبيق بـ PdfRenderer
+  HistoryScreen.kt     قايمة الفاتورة بقت 3 بنود، معاينة الموافقة، ومعالجة 404 بتحديث القايمة
+  TodayInvoiceScreen.kt  «عرض الـ PDF» بقى معاينة جوه التطبيق
+  DoneScreen.kt        «عرض الـ PDF» بقى معاينة جوه التطبيق

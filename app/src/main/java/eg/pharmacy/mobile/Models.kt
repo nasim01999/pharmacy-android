@@ -164,6 +164,32 @@ data class TicketDetail(
     }
 }
 
+// MARK: - حارس التكرار (البرنامج 1.0.67+)
+
+data class DuplicateInfo(val kind: String, val number: Int, val patient: String, val time: String) {
+    /** سطر قصير يوضّح الفاتورة القديمة */
+    val detail: String
+        get() {
+            val bits = ArrayList<String>()
+            if (number > 0) bits.add("فاتورة #$number")
+            if (patient.isNotEmpty()) bits.add(patient)
+            if (time.isNotEmpty()) bits.add(Format.shortTime(time))
+            return bits.joinToString(" · ")
+        }
+
+    companion object {
+        fun from(json: JSONObject?): DuplicateInfo? {
+            if (json == null) return null
+            return DuplicateInfo(
+                kind = Json.str(json.opt("kind")),
+                number = Json.int(json.opt("number")),
+                patient = Json.str(json.opt("patient")),
+                time = Json.str(json.opt("time"))
+            )
+        }
+    }
+}
+
 // MARK: - نتيجة الإنشاء
 
 data class CreatedInvoice(
@@ -193,6 +219,34 @@ data class CreatedInvoice(
     }
 }
 
+// MARK: - ملف الموافقة اللي على الفاتورة (البرنامج 1.0.65+)
+
+data class Approval(val name: String, val size: Long, val daysLeft: Int, val url: String) {
+    /** الموافقة بتتشال بعد 15 يوم، فبنحذّر قبل ما تخلص */
+    val hint: String
+        get() = when {
+            daysLeft <= 0 -> "آخر يوم"
+            daysLeft == 1 -> "فاضل يوم"
+            daysLeft == 2 -> "فاضل يومين"
+            else -> ""
+        }
+
+    companion object {
+        fun from(json: JSONObject?): Approval? {
+            if (json == null || json == JSONObject.NULL) return null
+            val url = Json.str(json.opt("url"))
+            val name = Json.str(json.opt("name"))
+            if (url.isEmpty() && name.isEmpty()) return null
+            return Approval(
+                name = name,
+                size = Json.dbl(json.opt("size")).toLong(),
+                daysLeft = Json.int(json.opt("days_left")),
+                url = url
+            )
+        }
+    }
+}
+
 // MARK: - السجل (آخر الفواتير)
 
 data class HistoryItem(
@@ -203,7 +257,8 @@ data class HistoryItem(
     val total: Double,
     val exists: Boolean,
     val printed: Boolean,
-    val printedAt: String
+    val printedAt: String,
+    val approval: Approval? = null
 ) {
     companion object {
         fun from(json: JSONObject): HistoryItem {
@@ -216,7 +271,8 @@ data class HistoryItem(
                 total = Json.dbl(json.opt("total")),
                 exists = Json.boolOrNull(json.opt("exists")) ?: true,
                 printed = Json.boolOrNull(json.opt("printed")) ?: printedAt.isNotEmpty(),
-                printedAt = printedAt
+                printedAt = printedAt,
+                approval = Approval.from(json.opt("approval") as? JSONObject)
             )
         }
     }
@@ -770,6 +826,8 @@ data class BatchResultRow(
     val isHeld: Boolean get() = status == "held"
     val isFailed: Boolean get() = status == "failed"
     val isPrinted: Boolean get() = status == "printed"
+    /** اتحوّلت قبل كده: الكمبيوتر مردّش يعملها لوحده */
+    val isDuplicate: Boolean get() = status == "duplicate"
     val problemText: String get() = if (error.isNotEmpty()) error else reason
 
     companion object {
@@ -802,6 +860,7 @@ data class BatchOutcome(
 ) {
     val heldRows: List<BatchResultRow> get() = results.filter { it.status == "held" }
     val failedRows: List<BatchResultRow> get() = results.filter { it.status == "failed" }
+    val duplicateRows: List<BatchResultRow> get() = results.filter { it.status == "duplicate" }
 
     val sizeLabel: String get() = paperLabel(if (requested.isNotEmpty()) requested else size)
 
@@ -826,90 +885,6 @@ data class BatchOutcome(
                 paper = Json.str(json.opt("paper"))
             )
         }
-    }
-}
-
-// MARK: - البيعة بالباركود (البرنامج على الكمبيوتر 1.0.57+)
-
-data class SaleItem(
-    val code: String,
-    val name: String,
-    val price: Double,
-    val barcode: String,
-    val stock: Double?,
-    val foundBy: String
-) {
-    companion object {
-        fun from(json: JSONObject) = SaleItem(
-            code = Json.str(json.opt("code")),
-            name = Json.str(json.opt("name")),
-            price = Json.dbl(json.opt("price")),
-            barcode = Json.str(json.opt("barcode")),
-            stock = if (json.opt("stock") == null || json.opt("stock") == JSONObject.NULL) null else Json.dbl(json.opt("stock")),
-            foundBy = Json.str(json.opt("found_by"))
-        )
-    }
-}
-
-data class SaleAccount(val id: Int, val name: String) {
-    companion object {
-        fun from(json: JSONObject) = SaleAccount(
-            id = Json.int(json.opt("id")),
-            name = Json.str(json.opt("name"))
-        )
-    }
-}
-
-data class SaleConfig(
-    val dryRun: Boolean,
-    val missingSteps: List<String>,
-    val steps: List<String>,
-    val window: String,
-    val typer: String
-) {
-    companion object {
-        fun from(json: JSONObject) = SaleConfig(
-            dryRun = Json.bool(json.opt("dry_run")),
-            missingSteps = Json.strList(json.opt("missing_steps")),
-            steps = Json.strList(json.opt("steps")),
-            window = Json.str(json.opt("window")),
-            typer = Json.str(json.opt("typer"))
-        )
-    }
-}
-
-data class SaleResultLine(val code: String, val qty: Int, val name: String, val price: Double) {
-    companion object {
-        fun from(json: JSONObject) = SaleResultLine(
-            code = Json.str(json.opt("code")),
-            qty = Json.int(json.opt("qty")),
-            name = Json.str(json.opt("name")),
-            price = Json.dbl(json.opt("price"))
-        )
-    }
-}
-
-data class SaleResult(
-    val saleId: String,
-    val account: String,
-    val note: String,
-    val dryRun: Boolean,
-    val typed: Int,
-    val steps: List<String>,
-    val message: String,
-    val lines: List<SaleResultLine>
-) {
-    companion object {
-        fun from(json: JSONObject) = SaleResult(
-            saleId = Json.str(json.opt("sale_id")),
-            account = Json.str(json.opt("account")),
-            note = Json.str(json.opt("note")),
-            dryRun = Json.bool(json.opt("dry_run")),
-            typed = Json.int(json.opt("typed")),
-            steps = Json.strList(json.opt("steps")),
-            message = Json.str(json.opt("message")),
-            lines = Json.list(json.opt("lines")).map { SaleResultLine.from(it) }
-        )
     }
 }
 

@@ -79,7 +79,7 @@ fun TicketScreen(
             error?.let {
                 Banner(BannerKind.BAD, it)
                 Spacer(Modifier.height(10.dp))
-                SoftButton(text = "جرّب تاني", height = 44) { load(true) }
+                SoftButton(text = "جرّب تاني") { load(true) }
                 Spacer(Modifier.height(10.dp))
             }
             val current = detail

@@ -190,6 +190,10 @@ fun Card(
 
 // MARK: - أزرار
 
+// كل الأزرار بنفس المقاس: ارتفاع واحد وزوايا واحدة
+private val buttonHeight = 50.dp
+private val buttonShape = RoundedCornerShape(14.dp)
+
 @Composable
 fun PrimaryButton(
     text: String,
@@ -202,8 +206,8 @@ fun PrimaryButton(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(50.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .height(buttonHeight)
+            .clip(buttonShape)
             .background(if (enabled) Ph.accent else Ph.accent.copy(alpha = 0.45f))
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 14.dp),
@@ -217,10 +221,11 @@ fun PrimaryButton(
             Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = txt(16f, FontWeight.Bold, Color.White))
+        Text(text, style = txt(16f, FontWeight.Bold, Color.White), maxLines = 1)
     }
 }
 
+/** زر ثانوي: رمادي محايد، من غير لون التطبيق */
 @Composable
 fun SoftButton(
     text: String,
@@ -228,14 +233,13 @@ fun SoftButton(
     enabled: Boolean = true,
     loading: Boolean = false,
     icon: ImageVector? = null,
-    height: Int = 50,
     onClick: () -> Unit
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(height.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .height(buttonHeight)
+            .clip(buttonShape)
             .background(if (enabled) Ph.soft else Ph.soft.copy(alpha = 0.5f))
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 12.dp),
@@ -249,10 +253,11 @@ fun SoftButton(
             Icon(icon, contentDescription = null, tint = Ph.ink, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = txt(15f, FontWeight.Bold, Ph.ink))
+        Text(text, style = txt(15f, FontWeight.Bold, Ph.ink), maxLines = 1)
     }
 }
 
+/** زر بحدود: محايد برضه، عشان اللون يفضل للزر الأساسي بس */
 @Composable
 fun GhostButton(
     text: String,
@@ -260,29 +265,27 @@ fun GhostButton(
     enabled: Boolean = true,
     loading: Boolean = false,
     icon: ImageVector? = null,
-    height: Int = 48,
-    color: Color = Ph.accent,
     onClick: () -> Unit
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(height.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .border(1.5.dp, color.copy(alpha = if (enabled) 0.35f else 0.2f), RoundedCornerShape(14.dp))
+            .height(buttonHeight)
+            .clip(buttonShape)
+            .border(1.dp, if (enabled) Ph.line else Ph.line.copy(alpha = 0.6f), buttonShape)
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (loading) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = color, strokeWidth = 2.dp)
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Ph.ink, strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+            Icon(icon, contentDescription = null, tint = Ph.ink, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = txt(15f, FontWeight.Bold, color))
+        Text(text, style = txt(15f, FontWeight.Bold, Ph.ink), maxLines = 1)
     }
 }
 

@@ -46,25 +46,23 @@ fun DoneScreen(
     var note by remember { mutableStateOf<String?>(null) }
     var noteKind by remember { mutableStateOf(BannerKind.INFO) }
     var busy by remember { mutableStateOf(false) }
+    var showPreview by remember { mutableStateOf(false) }
+    var previewPdf by remember { mutableStateOf<ByteArray?>(null) }
+    var previewError by remember { mutableStateOf<String?>(null) }
 
     val invoice = invoices.createdInvoice(number)
 
     fun openPdf() {
         val api = session.api ?: return
+        previewPdf = null
+        previewError = null
+        showPreview = true
         scope.launch {
             busy = true
             try {
-                val bytes = api.pdf(number)
-                val failure = Pdf.open(context, bytes, number)
-                if (failure != null) {
-                    noteKind = BannerKind.BAD
-                    note = failure
-                } else {
-                    note = null
-                }
+                previewPdf = api.pdf(number)
             } catch (e: Exception) {
-                noteKind = BannerKind.BAD
-                note = session.message(e)
+                previewError = session.message(e)
             }
             busy = false
         }
@@ -149,31 +147,44 @@ fun DoneScreen(
                 Banner(noteKind, it)
             }
 
-            Spacer(Modifier.height(12.dp))
-            Row {
-                Box(Modifier.weight(1f)) {
-                    GhostButton(
-                        text = "عرض الـ PDF",
-                        icon = PhIcons.doc,
-                        loading = busy,
-                        enabled = !busy,
-                        onClick = { openPdf() }
-                    )
-                }
-                Spacer(Modifier.width(9.dp))
-                Box(Modifier.weight(1f)) {
-                    SoftButton(
-                        text = "اطبع تاني",
-                        icon = PhIcons.printer,
-                        enabled = !busy,
-                        onClick = { printAgain() }
-                    )
-                }
+            if (showPreview) {
+                PdfPreviewSheet(
+                    title = "فاتورة #$number",
+                    pdf = previewPdf,
+                    error = previewError,
+                    onDismiss = {
+                        showPreview = false
+                        previewPdf = null
+                        previewError = null
+                    }
+                )
             }
-            Spacer(Modifier.height(9.dp))
-            PrimaryButton(text = "فاتورة تانية") {
-                haptics.tap()
-                onBackToList()
+        }
+
+        // الأزرار ثابتة تحت الشاشة
+        Column(Modifier.fillMaxWidth().background(Ph.bg)) {
+            DividerLine()
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                PrimaryButton(text = "اطبع تاني", icon = PhIcons.printer, enabled = !busy) { printAgain() }
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    Box(Modifier.weight(1f)) {
+                        GhostButton(
+                            text = "عرض الـ PDF",
+                            icon = PhIcons.doc,
+                            loading = busy,
+                            enabled = !busy,
+                            onClick = { openPdf() }
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f)) {
+                        SoftButton(text = "فاتورة تانية") {
+                            haptics.tap()
+                            onBackToList()
+                        }
+                    }
+                }
             }
         }
     }

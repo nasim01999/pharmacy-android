@@ -1,0 +1,9 @@
+الملفات اللي اتغيرت في 1.7 (الباقي زي 1.6):
+
+app/build.gradle.kts                  النسخة بقت 1.7
+.github/workflows/build.yml           اسم الـ APK بقى PharmacyMobile-1.7-<رقم البناء>.apk
+README.md                             قسم «الجديد في 1.7»
+app/src/main/java/eg/pharmacy/mobile/
+  Components.kt          الأزرار التلاتة بطول واحد (50) وزوايا واحدة (14)، وGhostButton بقى محايد (حدود رمادية ونص غامق)
+  TodayInvoiceScreen.kt  الزر الأساسي ثابت تحت حسب حالة الفاتورة (عدّلها / اطبعها دلوقتي / اطبعها تاني / عرض الـ PDF)
+  DoneScreen.kt          الأزرار ثابتة تحت: «اطبع تاني» أساسي، وجنبه PDF و«فاتورة تانية»

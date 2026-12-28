@@ -125,8 +125,15 @@ class ApiClient(
 
     // MARK: - الملفات
 
-    suspend fun pdf(number: Int): ByteArray = withContext(Dispatchers.IO) {
-        val url = base + "/api/invoice/$number/pdf"
+    /** أي ملف PDF على السيرفر: المسار ممكن ييجي نسبي زي /api/approvals/<name> */
+    suspend fun pdfFrom(path: String): ByteArray {
+        val full = if (path.startsWith("http://") || path.startsWith("https://")) path else base + path
+        return fetchPdf(full)
+    }
+
+    suspend fun pdf(number: Int): ByteArray = fetchPdf(base + "/api/invoice/$number/pdf")
+
+    private suspend fun fetchPdf(url: String): ByteArray = withContext(Dispatchers.IO) {
         val conn: HttpURLConnection
         try {
             conn = open(url, "GET", null, true)
@@ -190,48 +197,6 @@ suspend fun ApiClient.memos(
     return Json.list(data.opt("items")).map { Memo.from(it) }
 }
 
-/** صنف واحد بالباركود أو الكود */
-suspend fun ApiClient.barcode(code: String): SaleItem {
-    val data = call("/api/fly/barcode", query = mapOf("code" to code))
-    return SaleItem.from(Json.obj(data.opt("item")))
-}
-
-/** الحسابات اللي ينفع عليها البيع الآجل */
-suspend fun ApiClient.saleAccounts(): List<SaleAccount> {
-    val data = call("/api/fly/sale/accounts")
-    return Json.list(data.opt("items")).map { SaleAccount.from(it) }.filter { it.name.isNotEmpty() }
-}
-
-/** إعدادات شاشة المبيعات: هل التجربة جافة، وإيه الخطوات الناقصة */
-suspend fun ApiClient.saleConfig(): SaleConfig =
-    SaleConfig.from(call("/api/fly/sale/config"))
-
-/** تسجيل بيعة: الكمبيوتر بيكتبها في شاشة المبيعات في Fly */
-suspend fun ApiClient.submitSale(
-    id: String,
-    mode: String,
-    account: String,
-    note: String,
-    lines: List<SaleLineInput>
-): SaleResult {
-    val array = JSONArray()
-    lines.forEach { line ->
-        array.put(
-            JSONObject()
-                .put("code", line.code)
-                .put("qty", line.qty)
-                .put("unit", line.unit)
-        )
-    }
-    val body = JSONObject()
-        .put("id", id)
-        .put("mode", mode)
-        .put("account", account)
-        .put("note", note)
-        .put("lines", array)
-    return SaleResult.from(call("/api/fly/sale", method = "POST", body = body))
-}
-
 /** ملخص أيام فواتير Fly من البرنامج على الكمبيوتر (1.0.47+): الأحدث الأول، ومعاه تاريخ الكمبيوتر */
 suspend fun ApiClient.flyDays(limit: Int = 30): FlyDaysResult {
     val data = call("/api/fly/days", query = mapOf("limit" to limit.toString()))
@@ -251,7 +216,8 @@ suspend fun ApiClient.createInvoice(
     rows: List<GeneralRow>,
     client: String,
     doPrint: Boolean,
-    size: String
+    size: String,
+    confirmDuplicate: Boolean = false
 ): CreatedInvoice {
     val body = JSONObject()
         .put("ticket_id", ticketID)
@@ -259,6 +225,8 @@ suspend fun ApiClient.createInvoice(
         .put("print", doPrint)
         .put("size", size)
     if (rows.isNotEmpty()) body.put("rows", rowsToJson(rows))
+    // بعد ما المستخدم يوافق إنها تتكرر
+    if (confirmDuplicate) body.put("confirm_duplicate", true)
     val data = call("/api/general/invoice", method = "POST", body = body)
     return CreatedInvoice.from(data)
 }
@@ -314,9 +282,15 @@ suspend fun ApiClient.autoStatus(): WatchStatus =
     WatchStatus.from(call("/api/auto/status"))
 
 /** تحويل مجموعة مذكرات Fly مرة واحدة، وطباعة اللي يتحوّل */
-suspend fun ApiClient.batchConvert(ticketIDs: List<Int>, doPrint: Boolean, size: String): BatchOutcome {
+suspend fun ApiClient.batchConvert(
+    ticketIDs: List<Int>,
+    doPrint: Boolean,
+    size: String,
+    confirmDuplicate: Boolean = false
+): BatchOutcome {
     val array = JSONArray()
     ticketIDs.forEach { array.put(it) }
     val body = JSONObject().put("ticket_ids", array).put("print", doPrint).put("size", size)
+    if (confirmDuplicate) body.put("confirm_duplicate", true)
     return BatchOutcome.from(call("/api/fly/invoices", method = "POST", body = body))
 }

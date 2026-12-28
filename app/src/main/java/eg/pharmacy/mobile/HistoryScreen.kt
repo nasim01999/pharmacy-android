@@ -48,6 +48,10 @@ fun HistoryScreen(session: SessionViewModel, invoices: InvoicesViewModel, today:
     var noteKind by remember { mutableStateOf(BannerKind.INFO) }
     var busyNumber by remember { mutableStateOf<Int?>(null) }
     var menuItem by remember { mutableStateOf<HistoryItem?>(null) }
+    var previewTitle by remember { mutableStateOf("") }
+    var previewPdf by remember { mutableStateOf<ByteArray?>(null) }
+    var previewError by remember { mutableStateOf<String?>(null) }
+    var showPreview by remember { mutableStateOf(false) }
 
     fun load(quiet: Boolean) {
         val api = session.api ?: return
@@ -85,20 +89,43 @@ fun HistoryScreen(session: SessionViewModel, invoices: InvoicesViewModel, today:
 
     fun openPdf(item: HistoryItem) {
         val api = session.api ?: return
+        previewTitle = "فاتورة #${item.number}"
+        previewPdf = null
+        previewError = null
+        showPreview = true
         scope.launch {
             busyNumber = item.number
             try {
-                val bytes = api.pdf(item.number)
-                val error = Pdf.open(context, bytes, item.number)
-                if (error != null) {
-                    noteKind = BannerKind.BAD
-                    note = error
-                } else {
-                    note = null
-                }
+                previewPdf = api.pdf(item.number)
             } catch (e: Exception) {
-                noteKind = BannerKind.BAD
-                note = session.message(e)
+                previewError = session.message(e)
+            }
+            busyNumber = null
+        }
+    }
+
+    fun openApproval(item: HistoryItem) {
+        val api = session.api ?: return
+        val approval = item.approval ?: return
+        previewTitle = "موافقة #${item.number}"
+        previewPdf = null
+        previewError = null
+        showPreview = true
+        scope.launch {
+            busyNumber = item.number
+            try {
+                previewPdf = api.pdfFrom(approval.url)
+            } catch (e: Exception) {
+                val apiError = e as? ApiException
+                if (apiError != null && apiError.status == 404) {
+                    previewError = "الموافقة مش موجودة خلاص"
+                    noteKind = BannerKind.WARN
+                    note = "الموافقة مش موجودة خلاص، والقايمة بتتحدّث."
+                    // بنعيد تحميل السجل عشان السطر يختفي من القايمة
+                    invoices.loadHistory(api, quiet = true)
+                } else {
+                    previewError = session.message(e)
+                }
             }
             busyNumber = null
         }
@@ -136,7 +163,7 @@ fun HistoryScreen(session: SessionViewModel, invoices: InvoicesViewModel, today:
                             Column {
                                 Banner(BannerKind.BAD, state.message)
                                 Spacer(Modifier.height(10.dp))
-                                SoftButton(text = "جرّب تاني", height = 44) { load(false) }
+                                SoftButton(text = "جرّب تاني") { load(false) }
                             }
                         }
                         else -> {
@@ -167,16 +194,44 @@ fun HistoryScreen(session: SessionViewModel, invoices: InvoicesViewModel, today:
         }
     }
 
+    if (showPreview) {
+        PdfPreviewSheet(
+            title = previewTitle,
+            pdf = previewPdf,
+            error = previewError,
+            onDismiss = {
+                showPreview = false
+                previewPdf = null
+                previewError = null
+            }
+        )
+    }
+
     menuItem?.let { item ->
         MenuSheet(
             title = "فاتورة #${item.number}",
-            items = listOf(
-                MenuSheetItem(id = "print", title = "اطبع على طابعة الصيدلية", icon = PhIcons.printer),
-                MenuSheetItem(id = "pdf", title = "عرض الـ PDF", icon = PhIcons.doc)
-            ),
+            items = buildList {
+                add(MenuSheetItem(id = "print", title = "اطبع على طابعة الصيدلية", icon = PhIcons.printer))
+                add(MenuSheetItem(id = "pdf", title = "معاينة فاتورة التحويل", icon = PhIcons.doc))
+                val approval = item.approval
+                if (approval != null) {
+                    add(
+                        MenuSheetItem(
+                            id = "approval",
+                            title = if (approval.hint.isEmpty()) "معاينة الموافقة" else "معاينة الموافقة · ${approval.hint}",
+                            icon = PhIcons.doc,
+                            tint = if (approval.daysLeft <= 2) Ph.warn else Ph.ink
+                        )
+                    )
+                }
+            },
             onPick = { picked ->
                 menuItem = null
-                if (picked == "print") printItem(item) else openPdf(item)
+                when (picked) {
+                    "print" -> printItem(item)
+                    "approval" -> openApproval(item)
+                    else -> openPdf(item)
+                }
             },
             onDismiss = { menuItem = null }
         )
