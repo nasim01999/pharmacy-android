@@ -368,8 +368,13 @@ data class TodayInvoice(
     /** الاسم العربي اتحوّل بحرف مش متأكد منه (البرنامج 1.0.48+) */
     val nameGuess: Boolean,
     /** فاتورة ملغية: مش بتتحدد ولا بتتطبع */
-    val cancelled: Boolean
+    val cancelled: Boolean,
+    /** أسماء الأصناف اللي من غير كود (الكمبيوتر 1.0.77+). فاضية = مفيش صنف بدون كود. */
+    val heldItems: List<String>
 ) {
+    /** محتجزة بسبب صنف من غير كود: ليها علامة تانية غير «محتجز» */
+    val uncoded: Boolean get() = held && heldItems.isNotEmpty()
+
     /** «تم الطباعة · 18:22» أو «تم الطباعة» لو الوقت مش موجود */
     val printedTag: String
         get() {
@@ -405,7 +410,8 @@ data class TodayInvoice(
             changedAfterPrint = Json.bool(json.opt("changed_after_print")),
             held = Json.bool(json.opt("held")),
             nameGuess = Json.bool(json.opt("name_guess")),
-            cancelled = Json.bool(json.opt("cancelled"))
+            cancelled = Json.bool(json.opt("cancelled")),
+            heldItems = Json.strList(json.opt("held_items"))
         )
     }
 }

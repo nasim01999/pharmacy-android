@@ -173,6 +173,8 @@ object PhIcons {
 fun Card(
     modifier: Modifier = Modifier,
     padding: Int = 14,
+    background: Color = Ph.card,
+    borderColor: Color = Ph.line,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
@@ -180,8 +182,8 @@ fun Card(
             .fillMaxWidth()
             .shadow(2.dp, cardShape())
             .clip(cardShape())
-            .background(Ph.card)
-            .border(1.dp, Ph.line, cardShape())
+            .background(background)
+            .border(1.dp, borderColor, cardShape())
             .padding(padding.dp)
     ) {
         content()

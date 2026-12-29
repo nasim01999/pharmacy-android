@@ -558,7 +558,11 @@ private fun TodayInvoiceRow(
     onToggle: () -> Unit,
     onOpen: () -> Unit
 ) {
-    Card(padding = 12) {
+    Card(
+        padding = 12,
+        background = if (invoice.uncoded) Ph.alertBG else Ph.card,
+        borderColor = if (invoice.uncoded) Ph.alert.copy(alpha = 0.55f) else Ph.line
+    ) {
         Row(verticalAlignment = Alignment.Top) {
             Box(
                 modifier = Modifier
@@ -828,10 +832,12 @@ private data class RowTag(val text: String, val color: Color, val check: Boolean
 
 private fun invoiceTags(invoice: TodayInvoice): List<RowTag> {
     val tags = ArrayList<RowTag>()
+    if (invoice.uncoded) tags.add(RowTag("غير مكود", Ph.alert, false))
     if (invoice.review.isNotEmpty()) tags.add(RowTag("راجع", Ph.warn, false))
     if (invoice.nameGuess) tags.add(RowTag("اسم تقريبي", Ph.warn, false))
     when {
         invoice.cancelled -> tags.add(RowTag("ملغية", Ph.muted, false))
+        invoice.uncoded -> {} // العلامة فوق أصلاً: «غير مكود» بدل «محتجز»
         invoice.held -> tags.add(RowTag("محتجز", Ph.bad, false))
         invoice.printed && invoice.changedAfterPrint -> tags.add(RowTag("تم الطباعة · اتعدّلت", Ph.warn, true))
         invoice.printed -> tags.add(RowTag(invoice.printedTag, Ph.good, true))

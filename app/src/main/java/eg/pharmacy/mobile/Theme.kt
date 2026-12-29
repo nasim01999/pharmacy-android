@@ -22,6 +22,9 @@ object Ph {
     val badBG = Color(0xFFFDEAEA)
     val warn = Color(0xFFB45309)
     val warnBG = Color(0xFFFDF3E3)
+    /** فاتورة فيها صنف بدون كود: لون مميز عنها كلها */
+    val alert = Color(0xFF6D28D9)
+    val alertBG = Color(0xFFF4EEFF)
     val soft = Color(0xFFE9EFF1)
     val badgeBG = Color(0xFFEEF4F4)
     val numberBG = Color(0xFFF1F5F7)
