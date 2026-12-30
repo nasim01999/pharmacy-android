@@ -370,7 +370,10 @@ data class TodayInvoice(
     /** فاتورة ملغية: مش بتتحدد ولا بتتطبع */
     val cancelled: Boolean,
     /** أسماء الأصناف اللي من غير كود (الكمبيوتر 1.0.77+). فاضية = مفيش صنف بدون كود. */
-    val heldItems: List<String>
+    val heldItems: List<String>,
+    /** ممكن نجرّب تحويلها تاني (السيرفر 1.1.29+) */
+    val canRetry: Boolean = false,
+    val retry: RetrySpec = RetrySpec.none
 ) {
     /** محتجزة بسبب صنف من غير كود: ليها علامة تانية غير «محتجز» */
     val uncoded: Boolean get() = held && heldItems.isNotEmpty()
@@ -411,18 +414,30 @@ data class TodayInvoice(
             held = Json.bool(json.opt("held")),
             nameGuess = Json.bool(json.opt("name_guess")),
             cancelled = Json.bool(json.opt("cancelled")),
-            heldItems = Json.strList(json.opt("held_items"))
+            heldItems = Json.strList(json.opt("held_items")),
+            canRetry = Json.bool(json.opt("can_retry")),
+            retry = RetrySpec.from(json)
         )
     }
 }
 
-data class TodayProblem(val file: String, val company: String, val reason: String, val time: String) {
+data class TodayProblem(
+    val file: String,
+    val company: String,
+    val reason: String,
+    val time: String,
+    /** السيرفر بيقول إن الملف ده ممكن نجرّبه تاني */
+    val canRetry: Boolean = false,
+    val retry: RetrySpec = RetrySpec.none
+) {
     companion object {
         fun from(json: JSONObject) = TodayProblem(
             file = Json.str(json.opt("file")),
             company = Json.str(json.opt("company")),
             reason = Json.str(json.opt("reason")),
-            time = Json.str(json.opt("time"))
+            time = Json.str(json.opt("time")),
+            canRetry = Json.bool(json.opt("can_retry")),
+            retry = RetrySpec.from(json)
         )
     }
 }
@@ -921,4 +936,142 @@ fun rowsToJson(rows: List<GeneralRow>): JSONArray {
     val array = JSONArray()
     rows.forEach { array.put(it.payload()) }
     return array
+}
+
+
+// MARK: - مفاتيح الجهاز (السيرفر 1.1.29+)
+
+/** الصلاحيات اللي الكمبيوتر مدّيها للجهاز ده */
+data class DeviceAllow(val today: Boolean, val invoices: Boolean) {
+    val any: Boolean get() = today || invoices
+
+    companion object {
+        fun all() = DeviceAllow(true, true)
+
+        fun from(json: JSONObject?): DeviceAllow? {
+            if (json == null || json.length() == 0) return null
+            return DeviceAllow(
+                today = Json.bool(json.opt("today")),
+                invoices = Json.bool(json.opt("invoices"))
+            )
+        }
+    }
+}
+
+data class DeviceHello(val key: String, val allow: DeviceAllow) {
+    companion object {
+        fun from(json: JSONObject) = DeviceHello(
+            key = Json.str(json.opt("key")),
+            allow = DeviceAllow.from(json.optJSONObject("allow")) ?: DeviceAllow.all()
+        )
+    }
+}
+
+// MARK: - بوابة «راجع قبل الطباعة»
+
+data class PrintReviewItem(val number: Int, val patient: String, val reasons: List<String>)
+
+data class PrintReviewGate(val message: String, val items: List<PrintReviewItem>) {
+    companion object {
+        fun from(json: JSONObject?): PrintReviewGate {
+            val message = Json.str(json?.opt("message"))
+            val items = ArrayList<PrintReviewItem>()
+            val raw = json?.opt("review")
+            if (raw is JSONArray) {
+                for (i in 0 until raw.length()) {
+                    val value = raw.opt(i)
+                    if (value is JSONObject) {
+                        val reasons = when {
+                            Json.strList(value.opt("reasons")).isNotEmpty() -> Json.strList(value.opt("reasons"))
+                            Json.strList(value.opt("fields")).isNotEmpty() -> Json.strList(value.opt("fields"))
+                            Json.str(value.opt("reason")).isNotEmpty() -> listOf(Json.str(value.opt("reason")))
+                            else -> emptyList()
+                        }
+                        items.add(
+                            PrintReviewItem(
+                                number = Json.int(value.opt("number")),
+                                patient = Json.str(value.opt("patient")),
+                                reasons = reasons
+                            )
+                        )
+                    } else {
+                        val number = Json.int(value)
+                        if (number > 0) items.add(PrintReviewItem(number, "", emptyList()))
+                    }
+                }
+            }
+            return PrintReviewGate(message, items)
+        }
+    }
+}
+
+// MARK: - حارس المراقبة
+
+data class GuardAlert(
+    val noPdfToday: Boolean,
+    /** من الساعة كام وهو مفيش PDF */
+    val from: String,
+    val folder: String,
+    val lastPdfAt: String
+) {
+    companion object {
+        fun from(json: JSONObject): GuardAlert {
+            val guard = json.optJSONObject("guard")
+            return GuardAlert(
+                noPdfToday = Json.bool(guard?.opt("no_pdf_today")) || Json.bool(json.opt("no_pdf_today")),
+                from = Json.str(guard?.opt("from")),
+                folder = Json.str(json.opt("folder")),
+                lastPdfAt = Json.str(json.opt("last_pdf_at"))
+            )
+        }
+    }
+}
+
+// MARK: - شاشة المراجعة
+
+data class ReviewEntry(
+    val number: Int,
+    val patient: String,
+    val company: String,
+    val date: String,
+    val approvalNo: String,
+    /** أسباب المراجعة نصوص جاهزة من الكمبيوتر */
+    val reasons: List<String>
+) {
+    companion object {
+        fun from(json: JSONObject) = ReviewEntry(
+            number = Json.int(json.opt("number")),
+            patient = Json.str(json.opt("patient")),
+            company = Json.str(json.opt("company")),
+            date = Json.str(json.opt("date")),
+            approvalNo = Json.str(json.opt("approval_no")),
+            reasons = Json.strList(json.opt("reasons"))
+        )
+    }
+}
+
+/**
+ * تفاصيل «جرّب تاني» من /api/today: إما ملف (path) أو مذكرات Fly (ticket_ids).
+ * auto بيروح /api/auto/retry بـ {"path": ...}، وfly بيروح /api/fly/retry بـ {"ticket_ids": [...]}.
+ */
+data class RetrySpec(val kind: String, val path: String, val ticketIds: List<Int>) {
+    val isFly: Boolean get() = ticketIds.isNotEmpty() || kind.lowercase().contains("fly")
+    /** بنعرض الزرار بس لو عندنا اللي السيرفر محتاجه */
+    val usable: Boolean get() = if (isFly) ticketIds.isNotEmpty() else path.isNotEmpty()
+
+    companion object {
+        val none = RetrySpec("", "", emptyList())
+
+        fun from(json: JSONObject): RetrySpec = when (val raw = json.opt("retry")) {
+            is JSONObject -> {
+                val path = Json.str(raw.opt("path"))
+                val ids = Json.intList(raw.opt("ticket_ids"))
+                var kind = Json.str(raw.opt("kind"))
+                if (kind.isEmpty()) kind = if (path.isNotEmpty()) "auto" else "fly"
+                RetrySpec(kind, path, ids)
+            }
+            is String -> RetrySpec(raw, "", emptyList())
+            else -> none
+        }
+    }
 }

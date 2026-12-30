@@ -57,6 +57,9 @@ fun GeneralEditScreen(
     var loadedOnce by remember { mutableStateOf(false) }
     var duplicate by remember { mutableStateOf<DuplicateInfo?>(null) }
     var duplicatePrint by remember { mutableStateOf(true) }
+    /** بوابة «راجع قبل الطباعة» */
+    var printGate by remember { mutableStateOf<PrintReviewGate?>(null) }
+    var printGateAsk by remember { mutableStateOf(true) }
 
     fun load(force: Boolean) {
         val api = session.api ?: return
@@ -79,7 +82,7 @@ fun GeneralEditScreen(
 
     val grandTotal = rows.sumOf { it.lineTotal }
 
-    fun submit(doPrint: Boolean, confirmDuplicate: Boolean = false) {
+    fun submit(doPrint: Boolean, confirmDuplicate: Boolean = false, confirmPrint: Boolean = false) {
         val api = session.api ?: return
         if (busy) return
         val payload = ArrayList<GeneralRow>()
@@ -116,7 +119,8 @@ fun GeneralEditScreen(
                     client = client.trim(),
                     doPrint = doPrint,
                     size = size,
-                    confirmDuplicate = confirmDuplicate
+                    confirmDuplicate = confirmDuplicate,
+                    confirmPrint = confirmPrint
                 )
                 invoices.remember(made)
                 invoices.invalidate(ticketID)
@@ -128,6 +132,12 @@ fun GeneralEditScreen(
                 onDone(made.number)
             } catch (e: ApiException) {
                 busy = false
+                if (e.code == "review_confirm") {
+                    printGate = PrintReviewGate.from(e.payload)
+                    printGateAsk = doPrint
+                    haptics.tap()
+                    return@launch
+                }
                 if (e.status == 409 && (e.code == "duplicate_invoice" ||
                         e.payload?.optJSONObject("duplicate") != null)) {
                     // الكمبيوتر شاف نفس الموافقة/البصمة قبل كده: بنسأله الأول
@@ -265,6 +275,17 @@ fun GeneralEditScreen(
                 SoftButton(text = "إنشاء بدون طباعة", enabled = !busy) { submit(false) }
             }
         }
+    }
+
+    printGate?.let { gate ->
+        PrintReviewAlert(
+            gate = gate,
+            onConfirm = {
+                printGate = null
+                submit(printGateAsk, confirmPrint = true)
+            },
+            onDismiss = { printGate = null }
+        )
     }
 
     duplicate?.let { info ->

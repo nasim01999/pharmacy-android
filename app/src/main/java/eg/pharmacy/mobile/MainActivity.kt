@@ -69,7 +69,11 @@ fun App() {
 
     // قايمة الأصناف بتتجاب مرة واحدة بعد الاتصال
     LaunchedEffect(session.connected) {
-        if (session.connected) session.api?.let { items.load(it) }
+        if (session.connected) {
+            session.api?.let { items.load(it) }
+            // الصلاحيات بتتقرا من الكمبيوتر كل مرة بنفتح
+            session.refreshAllow()
+        }
     }
 
     // ولما التطبيق يرجع للشاشة بنحدّثها في الخلفية من غير ما نوقف حاجة
@@ -101,44 +105,53 @@ private fun MainTabs(
     val route = backStack?.destination?.route
     val showBar = route == null || route in tabRoutes
 
+    // الصلاحيات من الكمبيوتر: اليوم والفواتير ممكن يتقفلوا، والسجل مفتوح دايمًا
+    val allowToday = session.allow.today
+    val allowInvoices = session.allow.invoices
+    val startRoute = when {
+        allowToday -> "today"
+        allowInvoices -> "memos"
+        else -> "history"
+    }
+
+    // لو صلاحية اتقفلت وإحنا واقفين على تابها، بنروح لأول تاب مسموح
+    LaunchedEffect(allowToday, allowInvoices) {
+        val stuck = (route == "today" && !allowToday) || (route == "memos" && !allowInvoices)
+        if (stuck) nav.navigate(startRoute) { popUpTo(0) }
+    }
+
+    fun goTab(target: String) {
+        nav.navigate(target) {
+            popUpTo(startRoute) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     Scaffold(
         containerColor = Ph.bg,
         bottomBar = {
             if (showBar) {
                 NavigationBar(containerColor = Ph.card) {
-                    NavigationBarItem(
-                        selected = route == "today",
-                        onClick = {
-                            nav.navigate("today") {
-                                popUpTo("today") { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { TabIcon(PhIcons.sun) },
-                        label = { Text("اليوم", style = txt(11f, FontWeight.Bold, if (route == "today") Ph.accent else Ph.muted)) }
-                    )
-                    NavigationBarItem(
-                        selected = route == "memos",
-                        onClick = {
-                            nav.navigate("memos") {
-                                popUpTo("today") { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { TabIcon(PhIcons.doc) },
-                        label = { Text("الفواتير", style = txt(11f, FontWeight.Bold, if (route == "memos") Ph.accent else Ph.muted)) }
-                    )
+                    if (allowToday) {
+                        NavigationBarItem(
+                            selected = route == "today",
+                            onClick = { goTab("today") },
+                            icon = { TabIcon(PhIcons.sun) },
+                            label = { Text("اليوم", style = txt(11f, FontWeight.Bold, if (route == "today") Ph.accent else Ph.muted)) }
+                        )
+                    }
+                    if (allowInvoices) {
+                        NavigationBarItem(
+                            selected = route == "memos",
+                            onClick = { goTab("memos") },
+                            icon = { TabIcon(PhIcons.doc) },
+                            label = { Text("الفواتير", style = txt(11f, FontWeight.Bold, if (route == "memos") Ph.accent else Ph.muted)) }
+                        )
+                    }
                     NavigationBarItem(
                         selected = route == "history",
-                        onClick = {
-                            nav.navigate("history") {
-                                popUpTo("today") { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { goTab("history") },
                         icon = { TabIcon(Icons.Filled.DateRange) },
                         label = { Text("السجل", style = txt(11f, FontWeight.Bold, if (route == "history") Ph.accent else Ph.muted)) }
                     )
@@ -147,11 +160,21 @@ private fun MainTabs(
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            NavHost(navController = nav, startDestination = "today", modifier = Modifier.fillMaxSize()) {
+            if (!allowToday && !allowInvoices) {
+                Banner(
+                    BannerKind.WARN,
+                    "الجهاز ده مسموح له بالسجل بس. البرنامج على الكمبيوتر مقفّل شاشة اليوم والفواتير.",
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+            NavHost(navController = nav, startDestination = startRoute, modifier = Modifier.fillMaxSize()) {
                 composable("today") {
-                    TodayScreen(session, today, invoices) { number ->
+                    TodayScreen(session, today, invoices, onOpenInvoice = { number ->
                         nav.navigate("invoice/$number")
-                    }
+                    }, onOpenReview = { nav.navigate("review") })
+                }
+                composable("review") {
+                    ReviewScreen(session, onBack = { nav.popBackStack() })
                 }
                 composable("memos") {
                     MemosScreen(

@@ -190,6 +190,56 @@ fun Card(
     }
 }
 
+// MARK: - بوابة «راجع قبل الطباعة» (السيرفر 1.1.29+)
+
+/** بيحوّل أسباب الكمبيوتر لنص واحد قصير: #12 اسم — سبب١ · سبب٢ */
+fun reviewGateText(gate: PrintReviewGate): String {
+    val lines = gate.items.map { item ->
+        val who = when {
+            item.number <= 0 -> ""
+            item.patient.isEmpty() -> "#${item.number}"
+            else -> "#${item.number} ${item.patient}"
+        }
+        when {
+            item.reasons.isEmpty() -> who
+            who.isEmpty() -> item.reasons.joinToString(" · ")
+            else -> "$who — ${item.reasons.joinToString(" · ")}"
+        }
+    }.filter { it.isNotEmpty() }
+    val parts = ArrayList<String>()
+    if (gate.message.isNotEmpty()) parts.add(gate.message)
+    parts.addAll(lines)
+    if (parts.isEmpty()) parts.add("الفواتير دي محتاجة مراجعة قبل الطباعة.")
+    return parts.joinToString("\n")
+}
+
+@Composable
+fun PrintReviewAlert(gate: PrintReviewGate, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertBox(
+        title = "راجع قبل الطباعة",
+        message = reviewGateText(gate),
+        confirmText = "اطبع برضه",
+        dismissText = "رجوع",
+        onConfirm = onConfirm,
+        onDismiss = onDismiss
+    )
+}
+
+/** زرار صغير «جرّب تاني» على ملف/فاتورة فشلت */
+@Composable
+fun RetryChip(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Ph.accent.copy(alpha = 0.10f))
+            .clickable { onClick() }
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+    ) {
+        Text("↻ جرّب تاني", style = txt(11.5f, FontWeight.Bold, Ph.accent), maxLines = 1)
+    }
+}
+
 // MARK: - أزرار
 
 // كل الأزرار بنفس المقاس: ارتفاع واحد وزوايا واحدة

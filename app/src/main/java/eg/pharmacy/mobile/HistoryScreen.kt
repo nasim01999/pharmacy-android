@@ -50,6 +50,9 @@ fun HistoryScreen(session: SessionViewModel, invoices: InvoicesViewModel, today:
     var menuItem by remember { mutableStateOf<HistoryItem?>(null) }
     var previewTitle by remember { mutableStateOf("") }
     var previewPdf by remember { mutableStateOf<ByteArray?>(null) }
+    /** بوابة «راجع قبل الطباعة» */
+    var printGate by remember { mutableStateOf<PrintReviewGate?>(null) }
+    var pendingPrint by remember { mutableStateOf<HistoryItem?>(null) }
     var previewError by remember { mutableStateOf<String?>(null) }
     var showPreview by remember { mutableStateOf(false) }
 
@@ -68,24 +71,46 @@ fun HistoryScreen(session: SessionViewModel, invoices: InvoicesViewModel, today:
         load(invoices.historyState != LoadState.Idle)
     }
 
-    fun printItem(item: HistoryItem) {
+    fun printItem(item: HistoryItem, confirm: Boolean = false) {
         val api = session.api ?: return
         scope.launch {
             busyNumber = item.number
             try {
-                val message = api.printInvoice(item.number, today.size)
+                val message = api.printInvoice(item.number, today.size, confirm = confirm)
                 noteKind = BannerKind.OK
                 note = "فاتورة ${item.number}: $message"
                 haptics.success()
                 invoices.loadHistory(api, quiet = true)
             } catch (e: Exception) {
-                noteKind = BannerKind.BAD
-                note = session.message(e)
-                haptics.error()
+                if ((e as? ApiException)?.code == "review_confirm") {
+                    printGate = PrintReviewGate.from((e as ApiException).payload)
+                    pendingPrint = item
+                } else {
+                    noteKind = BannerKind.BAD
+                    note = session.message(e)
+                    haptics.error()
+                }
             }
             busyNumber = null
         }
     }
+
+    printGate?.let { gate ->
+        PrintReviewAlert(
+            gate = gate,
+            onConfirm = {
+                printGate = null
+                val item = pendingPrint
+                pendingPrint = null
+                if (item != null) printItem(item, confirm = true)
+            },
+            onDismiss = {
+                printGate = null
+                pendingPrint = null
+            }
+        )
+    }
+
 
     fun openPdf(item: HistoryItem) {
         val api = session.api ?: return

@@ -54,6 +54,9 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var errorKind by mutableStateOf(ConnectError.NONE)
         private set
+    /** الصلاحيات اللي الكمبيوتر مدّيها للجهاز: يوم / فواتير. السجل مفتوح دايمًا. */
+    var allow by mutableStateOf(DeviceAllow.all())
+        private set
 
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -188,7 +191,10 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         // 3) تمام: متصل
-        api = ApiClient(base, token)
+        val client = ApiClient(base, token)
+        client.deviceKey = prefs.getString(deviceKeyName(base), "") ?: ""
+        client.onDeviceKey = { fresh -> prefs.edit().putString(deviceKeyName(base), fresh).apply() }
+        api = client
         connected = true
         error = null
         errorKind = ConnectError.NONE
@@ -197,7 +203,42 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         apply(info)
         remember(SavedServer(base, token, info.pharmacy))
         connecting = false
+        registerDevice(client)
         return true
+    }
+
+    // MARK: - الجهاز (السيرفر 1.1.29+)
+
+    private fun deviceKeyName(base: String) = "device_key_$base"
+
+    /**
+     * تسجيل الجهاز عند الكمبيوتر: بنبعت المفتاح المحفوظ (أو فاضي أول مرة)،
+     * بنحفظ اللي بيرجع، وبنسأل عن الصلاحيات. لو الكمبيوتر قديم ومش بيعرف
+     * الحاجات دي، بنكمّل زي الأول من غير ما نزعّل المستخدم.
+     */
+    private suspend fun registerDevice(client: ApiClient) {
+        try {
+            val hello = client.deviceHello(client.deviceKey)
+            if (hello.key.isNotEmpty()) {
+                client.deviceKey = hello.key
+                prefs.edit().putString(deviceKeyName(client.base), hello.key).apply()
+            }
+            allow = hello.allow
+        } catch (e: Exception) {
+            return
+        }
+        refreshAllow(client)
+    }
+
+    /** الصلاحيات الحالية من الكمبيوتر */
+    suspend fun refreshAllow(client: ApiClient? = api) {
+        val target = client ?: return
+        try {
+            val me = target.deviceMe()
+            allow = me.allow
+        } catch (e: Exception) {
+            // ساكت: بنكمل باللي عندنا
+        }
     }
 
     fun disconnect() {
@@ -247,6 +288,13 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     /** بيحوّل الخطأ لنص عربي، ولو الكود بقى غلط بيرجّع المستخدم لشاشة الاتصال */
     fun message(e: Throwable): String {
         val apiError = e as? ApiException ?: return "حصل خطأ. جرّب تاني."
+        if (apiError.code == "device_revoked") {
+            return "الجهاز ده اتشال من البرنامج على الكمبيوتر. اعمل اتصال تاني."
+        }
+        if (apiError.code == "not_allowed") {
+            DeviceAllow.from(apiError.payload?.optJSONObject("allow"))?.let { allow = it }
+            return if (apiError.message.isEmpty()) "الجهاز مش مسموح له بالحاجة دي." else apiError.message
+        }
         if (apiError.isUnauthorized) {
             connected = false
             api = null

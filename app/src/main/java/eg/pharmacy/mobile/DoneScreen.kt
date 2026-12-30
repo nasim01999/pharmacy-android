@@ -49,6 +49,8 @@ fun DoneScreen(
     var showPreview by remember { mutableStateOf(false) }
     var previewPdf by remember { mutableStateOf<ByteArray?>(null) }
     var previewError by remember { mutableStateOf<String?>(null) }
+    /** بوابة «راجع قبل الطباعة» */
+    var printGate by remember { mutableStateOf<PrintReviewGate?>(null) }
 
     val invoice = invoices.createdInvoice(number)
 
@@ -68,23 +70,39 @@ fun DoneScreen(
         }
     }
 
-    fun printAgain() {
+    fun printAgain(confirm: Boolean = false) {
         val api = session.api ?: return
         scope.launch {
             busy = true
             try {
-                val message = api.printInvoice(number, today.size)
+                val message = api.printInvoice(number, today.size, confirm = confirm)
                 noteKind = BannerKind.OK
                 note = message
                 haptics.success()
             } catch (e: Exception) {
-                noteKind = BannerKind.BAD
-                note = session.message(e)
-                haptics.error()
+                if ((e as? ApiException)?.code == "review_confirm") {
+                    printGate = PrintReviewGate.from((e as ApiException).payload)
+                } else {
+                    noteKind = BannerKind.BAD
+                    note = session.message(e)
+                    haptics.error()
+                }
             }
             busy = false
         }
     }
+
+    printGate?.let { gate ->
+        PrintReviewAlert(
+            gate = gate,
+            onConfirm = {
+                printGate = null
+                printAgain(confirm = true)
+            },
+            onDismiss = { printGate = null }
+        )
+    }
+
 
     Column(Modifier.fillMaxSize().background(Ph.bg)) {
         ScreenHeader(title = "تمت الفاتورة", subtitle = session.pharmacy)

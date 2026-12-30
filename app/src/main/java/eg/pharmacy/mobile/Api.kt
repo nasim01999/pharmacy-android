@@ -36,6 +36,12 @@ class ApiClient(
     private val readTimeoutMs: Int = 150_000
 ) {
 
+    /** مفتاح الجهاز من /api/device/hello. فاضي = لسه ماتسجّلناش على الكمبيوتر ده. */
+    var deviceKey: String = ""
+
+    /** لما السيرفر يدّينا مفتاح جديد، بنحفظه على الجهاز */
+    var onDeviceKey: ((String) -> Unit)? = null
+
     // MARK: - بناء الطلب
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
@@ -56,6 +62,9 @@ class ApiClient(
         conn.setRequestProperty("Accept", "application/json")
         conn.setRequestProperty("Cache-Control", "no-store")
         if (authorized) conn.setRequestProperty("Authorization", "Bearer $token")
+        // نسخة العميل ٢ = بيعرف بوابة المراجعة قبل الطباعة
+        conn.setRequestProperty("X-Client-Version", "2")
+        if (deviceKey.isNotEmpty()) conn.setRequestProperty("X-Device-Key", deviceKey)
         if (body != null) {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -78,12 +87,38 @@ class ApiClient(
 
     // MARK: - طلب JSON
 
+    /**
+     * كل الطلبات بتعدي من هنا. لو الكمبيوتر قال إن مفتاح الجهاز اتشال (401 device_revoked)،
+     * بنسجّل نفسنا من جديد بمفتاح فاضي وبنعيد الطلب مرة واحدة بدل ما نرمي المستخدم بره.
+     */
     suspend fun call(
         path: String,
         method: String = "GET",
         query: Map<String, String> = emptyMap(),
         body: JSONObject? = null,
         authorized: Boolean = true
+    ): JSONObject {
+        try {
+            return callOnce(path, method, query, body, authorized)
+        } catch (e: ApiException) {
+            if (e.code == "device_revoked" && path != "/api/device/hello") {
+                deviceKey = ""
+                val fresh = deviceHello("")
+                if (fresh.key.isEmpty()) throw e
+                deviceKey = fresh.key
+                onDeviceKey?.invoke(fresh.key)
+                return callOnce(path, method, query, body, authorized)
+            }
+            throw e
+        }
+    }
+
+    private suspend fun callOnce(
+        path: String,
+        method: String,
+        query: Map<String, String>,
+        body: JSONObject?,
+        authorized: Boolean
     ): JSONObject = withContext(Dispatchers.IO) {
         val bytes = body?.toString()?.toByteArray(Charsets.UTF_8)
         val conn: HttpURLConnection
@@ -217,7 +252,8 @@ suspend fun ApiClient.createInvoice(
     client: String,
     doPrint: Boolean,
     size: String,
-    confirmDuplicate: Boolean = false
+    confirmDuplicate: Boolean = false,
+    confirmPrint: Boolean? = null
 ): CreatedInvoice {
     val body = JSONObject()
         .put("ticket_id", ticketID)
@@ -227,12 +263,15 @@ suspend fun ApiClient.createInvoice(
     if (rows.isNotEmpty()) body.put("rows", rowsToJson(rows))
     // بعد ما المستخدم يوافق إنها تتكرر
     if (confirmDuplicate) body.put("confirm_duplicate", true)
+    if (confirmPrint != null) body.put("confirm", confirmPrint)
     val data = call("/api/general/invoice", method = "POST", body = body)
     return CreatedInvoice.from(data)
 }
 
-suspend fun ApiClient.printInvoice(number: Int, size: String): String {
-    val data = call("/api/invoice/$number/print", method = "POST", body = JSONObject().put("size", size))
+suspend fun ApiClient.printInvoice(number: Int, size: String, confirm: Boolean? = null): String {
+    val body = JSONObject().put("size", size)
+    if (confirm != null) body.put("confirm", confirm)
+    val data = call("/api/invoice/$number/print", method = "POST", body = body)
     val message = Json.str(data.opt("message"))
     return if (message.isEmpty()) "اتبعتت للطابعة" else message
 }
@@ -259,10 +298,11 @@ suspend fun ApiClient.today(day: String = "", manual: Boolean = true): TodayData
 suspend fun ApiClient.invoiceDetail(number: Int): InvoiceDetail =
     InvoiceDetail.from(call("/api/invoice/$number"))
 
-suspend fun ApiClient.printInvoices(numbers: List<Int>, size: String): PrintResult {
+suspend fun ApiClient.printInvoices(numbers: List<Int>, size: String, confirm: Boolean? = null): PrintResult {
     val array = JSONArray()
     numbers.forEach { array.put(it) }
     val body = JSONObject().put("numbers", array).put("size", size)
+    if (confirm != null) body.put("confirm", confirm)
     return PrintResult.from(call("/api/invoices/print", method = "POST", body = body))
 }
 
@@ -286,11 +326,64 @@ suspend fun ApiClient.batchConvert(
     ticketIDs: List<Int>,
     doPrint: Boolean,
     size: String,
-    confirmDuplicate: Boolean = false
+    confirmDuplicate: Boolean = false,
+    confirmPrint: Boolean? = null
 ): BatchOutcome {
     val array = JSONArray()
     ticketIDs.forEach { array.put(it) }
     val body = JSONObject().put("ticket_ids", array).put("print", doPrint).put("size", size)
     if (confirmDuplicate) body.put("confirm_duplicate", true)
+    if (confirmPrint != null) body.put("confirm", confirmPrint)
     return BatchOutcome.from(call("/api/fly/invoices", method = "POST", body = body))
+}
+
+// MARK: - الجهاز والصلاحيات (السيرفر 1.1.29+)
+
+/** تسجيل الجهاز: أول مرة بمفتاح فاضي، وبعد كده بالمفتاح المحفوظ. بيرجّع المفتاح والصلاحيات. */
+suspend fun ApiClient.deviceHello(savedKey: String, name: String = "Android"): DeviceHello {
+    val body = JSONObject()
+        .put("key", savedKey)
+        .put("name", name)
+        .put("type", "android")
+    return DeviceHello.from(call("/api/device/hello", method = "POST", body = body))
+}
+
+/** الصلاحيات الحالية للجهاز */
+suspend fun ApiClient.deviceMe(): DeviceHello = DeviceHello.from(call("/api/device/me"))
+
+/** حارس المراقبة: بيقول لو النهاردة مفيش PDF خالص */
+suspend fun ApiClient.watchHealth(): GuardAlert = GuardAlert.from(call("/api/watch/health"))
+
+/** قايمة الفواتير اللي محتاجة مراجعة */
+suspend fun ApiClient.reviewList(): List<ReviewEntry> {
+    val data = call("/api/review")
+    val rows = Json.list(data.opt("items"))
+    val list = if (rows.isNotEmpty()) rows else Json.list(data.opt("review"))
+    return list.map { ReviewEntry.from(it) }.filter { it.number > 0 }
+}
+
+/** خلصت مراجعة الفاتورة دي */
+suspend fun ApiClient.reviewDone(number: Int) {
+    call("/api/review/$number/done", method = "POST", body = JSONObject())
+}
+
+/**
+ * إعادة محاولة التحويل لملف/فاتورة فشلت.
+ * auto: POST /api/auto/retry بالجسم {"path": "<نفس retry.path>"}
+ * fly:  POST /api/fly/retry  بالجسم {"ticket_ids": [...]}
+ */
+suspend fun ApiClient.retryFailed(spec: RetrySpec): String {
+    val body = JSONObject()
+    val path: String
+    if (spec.isFly) {
+        val array = JSONArray()
+        spec.ticketIds.forEach { array.put(it) }
+        body.put("ticket_ids", array)
+        path = "/api/fly/retry"
+    } else {
+        body.put("path", spec.path)
+        path = "/api/auto/retry"
+    }
+    val data = call(path, method = "POST", body = body)
+    return Json.str(data.opt("message"))
 }

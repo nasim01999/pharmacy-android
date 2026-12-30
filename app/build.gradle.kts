@@ -13,7 +13,7 @@ android {
         targetSdk = 34
         // رقم البناء بييجي من GitHub Actions (رقم الـ Run)، عشان تعرف أنهي نسخة متثبتة عندك.
         versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = "1.9.1"
+        versionName = "2.1"
     }
 
     buildTypes {

@@ -207,6 +207,14 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var result by mutableStateOf<PrintResult?>(null)
     var printError by mutableStateOf<String?>(null)
+    /** بوابة «راجع قبل الطباعة»: الكمبيوتر رجّع أسباب قبل ما يطبع */
+    var reviewGate by mutableStateOf<PrintReviewGate?>(null)
+    /** حارس المراقبة: النهاردة مفيش PDF خالص */
+    var guard by mutableStateOf<GuardAlert?>(null)
+    /** نتيجة «جرّب تاني» على ملف/فاتورة فشلت */
+    var retryNote by mutableStateOf<String?>(null)
+    var retrying by mutableStateOf(false)
+        private set
 
     /** وقت آخر تحميل ناجح، عشان لو التحديث فشل نقول الأرقام دي من إمتى */
     var lastGoodAt by mutableStateOf("")
@@ -247,6 +255,12 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
             data = fresh
             state = LoadState.Loaded
             lastGoodAt = Format.nowStamp()
+            // حارس المراقبة (السيرفر 1.1.29+): لو الكمبيوتر مش بيعرفه، بنسكت
+            try {
+                guard = api.watchHealth()
+            } catch (e: Exception) {
+                guard = null
+            }
             // المحدد بيتصفّى من اللي مش موجود خلاص
             val numbers = fresh.invoices.map { it.number }.toSet()
             selected = selected.intersect(numbers)
@@ -388,19 +402,45 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     fun numbersToPrint(): List<Int> =
         visibleInvoices.filter { selected.contains(it.number) }.map { it.number }.sorted()
 
-    suspend fun printSelected(api: ApiClient, messageFor: (Throwable) -> String) {
+    /** جرّب تاني على ملف/فاتورة فشلت في التحويل (auto أو fly) */
+    suspend fun retryProblem(api: ApiClient, spec: RetrySpec, messageFor: (Throwable) -> String) {
+        if (retrying) return
+        if (!spec.usable) {
+            retryNote = "الكمبيوتر مابعتش تفاصيل الملف المطلوب، افتحه من الكمبيوتر وجرّب."
+            return
+        }
+        retrying = true
+        retryNote = null
+        try {
+            val message = api.retryFailed(spec)
+            retryNote = if (message.isEmpty()) "اتطلب التحويل تاني." else message
+            load(api, quiet = true, messageFor = messageFor)
+        } catch (e: Exception) {
+            retryNote = messageFor(e)
+        }
+        retrying = false
+    }
+
+    suspend fun printSelected(api: ApiClient, messageFor: (Throwable) -> String, confirm: Boolean = false) {
         val numbers = numbersToPrint()
         if (numbers.isEmpty() || printing) return
         printing = true
         printError = null
+        reviewGate = null
         val asked = size
         var printedOK = false
         try {
-            val outcome = api.printInvoices(numbers, asked)
+            val outcome = api.printInvoices(numbers, asked, confirm = confirm)
             // الشاشة بتعرض المقاس اللي اتطلب (requested)؛ لو السيرفر مابعتوش بنحط اللي طلبناه
             result = if (outcome.requested.isEmpty()) outcome.copy(requested = asked) else outcome
             printedOK = true
         } catch (e: ApiException) {
+            if (e.code == "review_confirm") {
+                // الكمبيوتر عايز تأكيد قبل الطباعة: بنعرض الأسباب ونستنى موافقته
+                reviewGate = PrintReviewGate.from(e.payload)
+                printing = false
+                return
+            }
             if (e.code == "invoice_held") {
                 val payload = e.payload
                 val partial = payload?.let { PrintResult.from(it) }

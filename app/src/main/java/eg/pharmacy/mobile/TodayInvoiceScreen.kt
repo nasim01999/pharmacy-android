@@ -58,6 +58,8 @@ fun TodayInvoiceScreen(
     var note by remember { mutableStateOf<String?>(null) }
     var noteKind by remember { mutableStateOf(BannerKind.INFO) }
     var busy by remember { mutableStateOf(false) }
+    /** بوابة «راجع قبل الطباعة» */
+    var printGate by remember { mutableStateOf<PrintReviewGate?>(null) }
     var showPreview by remember { mutableStateOf(false) }
     var previewPdf by remember { mutableStateOf<ByteArray?>(null) }
     var previewError by remember { mutableStateOf<String?>(null) }
@@ -99,14 +101,14 @@ fun TodayInvoiceScreen(
         }
     }
 
-    fun reprint() {
+    fun reprint(confirm: Boolean = false) {
         val api = session.api ?: return
         scope.launch {
             busy = true
             note = null
             savedNote = null
             try {
-                val message = api.printInvoice(number, today.size)
+                val message = api.printInvoice(number, today.size, confirm = confirm)
                 noteKind = BannerKind.OK
                 note = message
                 haptics.success()
@@ -118,13 +120,29 @@ fun TodayInvoiceScreen(
                 }
                 today.load(api, quiet = true) { e -> session.message(e) }
             } catch (e: Exception) {
-                noteKind = BannerKind.BAD
-                note = session.message(e)
-                haptics.error()
+                if ((e as? ApiException)?.code == "review_confirm") {
+                    printGate = PrintReviewGate.from((e as ApiException).payload)
+                } else {
+                    noteKind = BannerKind.BAD
+                    note = session.message(e)
+                    haptics.error()
+                }
             }
             busy = false
         }
     }
+
+    printGate?.let { gate ->
+        PrintReviewAlert(
+            gate = gate,
+            onConfirm = {
+                printGate = null
+                reprint(confirm = true)
+            },
+            onDismiss = { printGate = null }
+        )
+    }
+
 
     fun openPdf() {
         val api = session.api ?: return

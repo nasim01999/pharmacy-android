@@ -74,6 +74,10 @@ fun MemosScreen(
     var batchError by remember { mutableStateOf<String?>(null) }
     var outcome by remember { mutableStateOf<BatchOutcome?>(null) }
     var showDays by remember { mutableStateOf(false) }
+    /** بوابة «راجع قبل الطباعة» على التحويل الجماعي */
+    var printGate by remember { mutableStateOf<PrintReviewGate?>(null) }
+    var pendingIds by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var pendingDup by remember { mutableStateOf(false) }
 
     fun load(quiet: Boolean) {
         val api = session.api ?: return
@@ -103,7 +107,11 @@ fun MemosScreen(
         load(true)
     }
 
-    fun runBatch(confirmDuplicates: Boolean = false, onlyIds: List<Int>? = null) {
+    fun runBatch(
+        confirmDuplicates: Boolean = false,
+        onlyIds: List<Int>? = null,
+        confirmPrint: Boolean = false
+    ) {
         val api = session.api ?: return
         val ids = onlyIds ?: picked.sorted()
         if (running || ids.isEmpty()) return
@@ -119,7 +127,8 @@ fun MemosScreen(
                     ids,
                     doPrint = true,
                     size = batchSize,
-                    confirmDuplicate = confirmDuplicates
+                    confirmDuplicate = confirmDuplicates,
+                    confirmPrint = confirmPrint
                 )
                 running = false
                 outcome = result
@@ -133,6 +142,14 @@ fun MemosScreen(
                 // بعد التحويل الجماعي الأسعار و«آخر استخدام» بيتغيّروا على الكمبيوتر
                 items.load(api, force = true)
             } catch (e: Exception) {
+                if ((e as? ApiException)?.code == "review_confirm") {
+                    // الكمبيوتر عايز تأكيد قبل الطباعة: بنعرض الأسباب ونسأله
+                    running = false
+                    printGate = PrintReviewGate.from((e as ApiException).payload)
+                    pendingIds = ids
+                    pendingDup = confirmDuplicates
+                    return@launch
+                }
                 running = false
                 haptics.error()
                 val text = session.message(e)
@@ -143,6 +160,22 @@ fun MemosScreen(
                 today.load(api, quiet = true) { err -> session.message(err) }
             }
         }
+    }
+
+    printGate?.let { gate ->
+        PrintReviewAlert(
+            gate = gate,
+            onConfirm = {
+                printGate = null
+                val ids = pendingIds
+                pendingIds = emptyList()
+                runBatch(confirmDuplicates = pendingDup, onlyIds = ids, confirmPrint = true)
+            },
+            onDismiss = {
+                printGate = null
+                pendingIds = emptyList()
+            }
+        )
     }
 
     Column(Modifier.fillMaxSize().background(Ph.bg)) {

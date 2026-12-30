@@ -59,7 +59,8 @@ fun TodayScreen(
     session: SessionViewModel,
     today: TodayViewModel,
     invoices: InvoicesViewModel,
-    onOpenInvoice: (Int) -> Unit
+    onOpenInvoice: (Int) -> Unit,
+    onOpenReview: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
@@ -147,6 +148,19 @@ fun TodayScreen(
                     if (!printError.isNullOrEmpty()) {
                         item { Banner(kind = BannerKind.BAD, text = printError) }
                     }
+                    val guard = today.guard
+                    if (guard != null && guard.noPdfToday) {
+                        item {
+                            Banner(
+                                BannerKind.WARN,
+                                if (guard.from.isEmpty())
+                                    "المراقبة شغالة بس النهاردة مفيش أي PDF. اتأكد إن الملفات بتنزل في الفولدر."
+                                else
+                                    "المراقبة شغالة بس مفيش أي PDF من ${guard.from}. اتأكد إن الملفات بتنزل في الفولدر."
+                            )
+                        }
+                    }
+                    today.retryNote?.let { note -> item { Banner(BannerKind.INFO, note) } }
                     item { DayBar(today, onOpenDays = { scope.launch { session.api?.let { today.loadDays(it) }; showDays = true } }, onToday = {
                         val api = session.api
                         if (api != null) scope.launch { today.open("", api, messageFor) }
@@ -186,9 +200,14 @@ fun TodayScreen(
                     } else {
                         item { SummaryCard(data) }
                         if (today.isToday && data.hasWatch && !data.watch.on) item { WatchCard(data) }
-                        if (today.isToday && data.problems.isNotEmpty()) item { ProblemsCard(data.problems) }
+                        if (today.isToday && data.problems.isNotEmpty()) item {
+                            ProblemsCard(data.problems) { spec ->
+                                val api = session.api
+                                if (api != null) scope.launch { today.retryProblem(api, spec, messageFor) }
+                            }
+                        }
                         if (today.isToday && data.unknown.isNotEmpty()) item { UnknownCard(data.unknown) }
-                        if (today.isToday && data.reviewCount > 0) item { ReviewCard(data.reviewCount) }
+                        if (today.isToday && data.reviewCount > 0) item { ReviewCard(data.reviewCount, onOpenReview) }
 
                         if (data.invoices.isEmpty()) {
                             item {
@@ -204,7 +223,11 @@ fun TodayScreen(
                                     invoice = invoice,
                                     selected = today.selected.contains(invoice.number),
                                     onToggle = { today.toggle(invoice.number) },
-                                    onOpen = { onOpenInvoice(invoice.number) }
+                                    onOpen = { onOpenInvoice(invoice.number) },
+                                    onRetry = { spec ->
+                                        val api = session.api
+                                        if (api != null) scope.launch { today.retryProblem(api, spec, messageFor) }
+                                    }
                                 )
                             }
                         }
@@ -263,6 +286,18 @@ fun TodayScreen(
             today.result = null
             today.clearSelection()
         }
+    }
+
+    today.reviewGate?.let { gate ->
+        PrintReviewAlert(
+            gate = gate,
+            onConfirm = {
+                today.reviewGate = null
+                val api = session.api
+                if (api != null) scope.launch { today.printSelected(api, messageFor, confirm = true) }
+            },
+            onDismiss = { today.reviewGate = null }
+        )
     }
 
     if (showDays) {
@@ -411,7 +446,7 @@ private fun WatchCard(data: TodayData) {
 }
 
 @Composable
-private fun ProblemsCard(problems: List<TodayProblem>) {
+private fun ProblemsCard(problems: List<TodayProblem>, onRetry: (RetrySpec) -> Unit) {
     Card {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -438,6 +473,10 @@ private fun ProblemsCard(problems: List<TodayProblem>) {
                     }
                     if (problem.time.isNotEmpty()) {
                         Text(Format.shortTime(problem.time), style = txt(10.5f, FontWeight.Normal, Ph.muted))
+                    }
+                    if (problem.canRetry && problem.retry.usable) {
+                        Spacer(Modifier.height(6.dp))
+                        RetryChip { onRetry(problem.retry) }
                     }
                 }
             }
@@ -469,12 +508,16 @@ private fun UnknownCard(files: List<TodayUnknown>) {
 }
 
 @Composable
-private fun ReviewCard(count: Int) {
+private fun ReviewCard(count: Int, onOpen: () -> Unit) {
     Card {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { onOpen() },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Icon(Icons.Filled.Warning, contentDescription = null, tint = Ph.warn, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(9.dp))
-            Text("$count فاتورة محتاجة مراجعة", style = txt(13.5f, FontWeight.Black, Ph.warn))
+            Text("$count فاتورة محتاجة مراجعة", style = txt(13.5f, FontWeight.Black, Ph.warn), modifier = Modifier.weight(1f))
+            Text("راجع", style = txt(12f, FontWeight.Bold, Ph.accent))
         }
     }
 }
@@ -556,7 +599,8 @@ private fun TodayInvoiceRow(
     invoice: TodayInvoice,
     selected: Boolean,
     onToggle: () -> Unit,
-    onOpen: () -> Unit
+    onOpen: () -> Unit,
+    onRetry: (RetrySpec) -> Unit
 ) {
     Card(
         padding = 12,
@@ -607,6 +651,10 @@ private fun TodayInvoiceRow(
                 if (invoice.companyLine.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     Text(invoice.companyLine, style = txt(11.5f, FontWeight.SemiBold, Ph.muted), maxLines = 1)
+                }
+                if (invoice.canRetry && invoice.retry.usable) {
+                    Spacer(Modifier.height(6.dp))
+                    RetryChip { onRetry(invoice.retry) }
                 }
             }
         }
