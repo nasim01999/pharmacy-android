@@ -29,6 +29,9 @@ class ApiException(
  * كل الطلبات للسيرفر اللي جوه برنامج الكمبيوتر (core/mobile_server.py).
  * نفس البروتوكول: Authorization: Bearer <كود الدخول>، والرد دايمًا {ok, ...} أو {ok:false, error, message}.
  */
+/** اسم البارامتر اللي بيرجّع كل البيعات من /api/fly/memos (البرنامج 1.1.32) */
+const val ALL_SALES_PARAM = "all"
+
 class ApiClient(
     val base: String,
     val token: String,
@@ -219,7 +222,8 @@ suspend fun ApiClient.memos(
     text: String,
     company: String,
     limit: Int = 60,
-    date: String = ""
+    date: String = "",
+    allSales: Boolean = false
 ): List<Memo> {
     val query = LinkedHashMap<String, String>()
     query["limit"] = limit.toString()
@@ -228,6 +232,8 @@ suspend fun ApiClient.memos(
     if (company.isNotEmpty()) query["company"] = company
     // فلتر اليوم. لو النسخة على الكمبيوتر مابتعرفهوش، السيرفر بيتجاهله وبنفلتر على الموبايل
     if (date.isNotEmpty()) query["date"] = date
+    // «كل البيعات»: بمذكرة ومن غير مذكرة. الافتراضي (مش موجود) = اللي فيها ملاحظات بس
+    if (allSales) query[ALL_SALES_PARAM] = "1"
     val data = call("/api/fly/memos", query = query)
     return Json.list(data.opt("items")).map { Memo.from(it) }
 }

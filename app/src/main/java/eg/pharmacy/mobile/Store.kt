@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 data class EditOutcome(val number: Int, val update: InvoiceUpdate)
 
@@ -28,6 +30,9 @@ class InvoicesViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var query by mutableStateOf("")
     var company by mutableStateOf("")
+
+    /** «كل البيعات»: مفعّل = كل المبيعات، مقفول (الافتراضي) = اللي فيها ملاحظات بس */
+    var allSales by mutableStateOf(false)
 
     /** تاريخ الكمبيوتر زي ما /api/fly/days بيقوله (أصدق من تاريخ الموبايل) */
     var serverToday by mutableStateOf(Format.todayKey())
@@ -78,6 +83,7 @@ class InvoicesViewModel(app: Application) : AndroidViewModel(app) {
                     if (!dayChosen) memoDay = result.today
                 }
                 memoDays = result.days.map { it.summary() }.sortedByDescending { it.date }
+                daysAt = System.currentTimeMillis()
                 if (memoDays.isEmpty()) {
                     memoDays = listOf(
                         DaySummary(serverToday, 0, 0.0, 0, 0, true)
@@ -134,10 +140,37 @@ class InvoicesViewModel(app: Application) : AndroidViewModel(app) {
 
     // MARK: - القايمة
 
+    // كاش قصير (دقيقتين) للعملاء والأيام: الرجوع للتاب يبقى فوري
+    private var accountsAt = 0L
+    private var daysAt = 0L
+
+    private fun fresh(at: Long): Boolean =
+        at > 0 && System.currentTimeMillis() - at < 120_000L
+
+    /**
+     * تحميل تاب الفواتير: العملاء والأيام والمذكرات مع بعض (مش ورا بعض)،
+     * والقايمة بتظهر أول ما المذكرات توصل.
+     */
+    suspend fun loadMemosTab(api: ApiClient, quiet: Boolean = false, force: Boolean = false) {
+        coroutineScope {
+            if (force || !fresh(accountsAt)) launch { runCatching { loadAccounts(api) } }
+            if (force || !fresh(daysAt)) launch { runCatching { loadMemoDays(api) } }
+            launch { runCatching { loadMemos(api, quiet) } }
+        }
+        // لو تاريخ الكمبيوتر وصل بعد القايمة، بنعيد فلتر اليوم محلياً (من غير طلب جديد)
+        applyDayFilter()
+    }
+
     suspend fun loadMemos(api: ApiClient, quiet: Boolean = false) {
         if (!quiet) listState = LoadState.Loading
         try {
-            rawMemos = api.memos(query, company, limit = MEMOS_LIMIT, date = memoDay)
+            rawMemos = api.memos(
+                query,
+                company,
+                limit = MEMOS_LIMIT,
+                date = memoDay,
+                allSales = allSales
+            )
             applyDayFilter()
             listState = LoadState.Loaded
         } catch (e: Exception) {
@@ -153,6 +186,7 @@ class InvoicesViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         accounts = items
+        accountsAt = System.currentTimeMillis()
         if (company.isNotEmpty() && items.none { it.name == company }) company = ""
     }
 

@@ -83,9 +83,8 @@ fun MemosScreen(
         val api = session.api ?: return
         scope.launch {
             if (quiet) refreshing = true
-            invoices.loadMemos(api, quiet)
-            if (invoices.accounts.isEmpty()) invoices.loadAccounts(api)
-            invoices.loadMemoDays(api)
+            // العملاء والأيام والمذكرات مع بعض، والقايمة بتظهر أول ما المذكرات توصل
+            invoices.loadMemosTab(api, quiet)
             session.probe()
             refreshing = false
         }
@@ -93,8 +92,7 @@ fun MemosScreen(
 
     LaunchedEffect(Unit) {
         if (invoices.listState == LoadState.Idle) {
-            // الأيام الأول، عشان نعرف «النهاردة» بتاع الكمبيوتر قبل ما نجيب المذكرات
-            session.api?.let { invoices.loadMemoDays(it) }
+            // التلاتة مع بعض: القايمة ماتستناش الأيام والعملاء
             load(false)
         }
     }
@@ -227,6 +225,13 @@ fun MemosScreen(
                         )
                     }
                     item { SearchBar(search) { search = it } }
+                    item {
+                        AllSalesToggle(invoices.allSales) { on ->
+                            haptics.tap()
+                            invoices.allSales = on
+                            load(true)
+                        }
+                    }
                     val converted = invoices.memos.filter { !it.printed && it.invoiceNumber > 0 }
                     if (selecting && picked.isNotEmpty()) {
                         val risky = converted.filter { picked.contains(it.id) }
@@ -560,5 +565,26 @@ private fun MemosDayBar(
                     .padding(horizontal = 10.dp, vertical = 7.dp)
             )
         }
+    }
+}
+
+
+// MARK: - «كل البيعات» / «اللي فيها ملاحظات بس»
+
+@Composable
+private fun AllSalesToggle(on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onChange(!on) }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CheckBox(on)
+        Spacer(Modifier.width(7.dp))
+        Text(
+            if (on) "كل البيعات" else "اللي فيها ملاحظات بس",
+            style = txt(12.5f, FontWeight.Bold, Ph.ink)
+        )
     }
 }
