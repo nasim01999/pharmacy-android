@@ -428,8 +428,20 @@ data class TodayProblem(
     val time: String,
     /** السيرفر بيقول إن الملف ده ممكن نجرّبه تاني */
     val canRetry: Boolean = false,
-    val retry: RetrySpec = RetrySpec.none
+    val retry: RetrySpec = RetrySpec.none,
+    /** معرّف السطر عند الكمبيوتر: هو اللي بنشيل بيه (البرنامج 1.1.34+) */
+    val id: String = "",
+    val date: String = "",
+    val path: String = "",
+    val dismissed: Boolean = false,
+    val dismissedAt: String = ""
 ) {
+    /** مفتاح العرض: المعرّف لو موجود، وإلا اسم الملف + الوقت + السبب */
+    val key: String get() = if (id.isNotEmpty()) "id:$id" else "f:$file|$time|$reason|$company"
+
+    /** نقدر نشيله لو الكمبيوتر باعت id أو مسار */
+    val canDismiss: Boolean get() = id.isNotEmpty() || path.isNotEmpty()
+
     companion object {
         fun from(json: JSONObject) = TodayProblem(
             file = Json.str(json.opt("file")),
@@ -437,7 +449,12 @@ data class TodayProblem(
             reason = Json.str(json.opt("reason")),
             time = Json.str(json.opt("time")),
             canRetry = Json.bool(json.opt("can_retry")),
-            retry = RetrySpec.from(json)
+            retry = RetrySpec.from(json),
+            id = Json.str(json.opt("id")),
+            date = Json.str(json.opt("date")),
+            path = Json.str(json.opt("path")),
+            dismissed = Json.bool(json.opt("dismissed")),
+            dismissedAt = Json.str(json.opt("dismissed_at"))
         )
     }
 }
@@ -472,6 +489,9 @@ data class TodayData(
     val invoices: List<TodayInvoice>,
     val review: List<TodayReview>,
     val problems: List<TodayProblem>,
+    /** كام فشل متشال في الأرشيف (عدّادات الكمبيوتر) */
+    val problemsDismissed: Int = 0,
+    val unknownDismissed: Int = 0,
     val unknown: List<TodayUnknown>,
     val watch: WatchStatus,
     val printer: String,
@@ -504,6 +524,8 @@ data class TodayData(
                 invoices = invoices,
                 review = review,
                 problems = Json.list(json.opt("problems")).map { TodayProblem.from(it) },
+                problemsDismissed = Json.int(json.opt("problems_dismissed")),
+                unknownDismissed = Json.int(json.opt("unknown_dismissed")),
                 unknown = Json.list(json.opt("unknown")).map { TodayUnknown.from(it) },
                 watch = WatchStatus.from(Json.obj(json.opt("watch"))),
                 printer = printerName(json.opt("printer")),

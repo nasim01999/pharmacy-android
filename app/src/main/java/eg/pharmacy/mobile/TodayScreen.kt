@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -60,7 +61,8 @@ fun TodayScreen(
     today: TodayViewModel,
     invoices: InvoicesViewModel,
     onOpenInvoice: (Int) -> Unit,
-    onOpenReview: () -> Unit
+    onOpenReview: () -> Unit,
+    onOpenFailures: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
@@ -89,6 +91,7 @@ fun TodayScreen(
         scope.launch {
             if (quiet) refreshing = true
             today.load(api, quiet = quiet, messageFor = messageFor)
+            today.loadArchived(api)
             session.probe()
             refreshing = false
         }
@@ -200,14 +203,40 @@ fun TodayScreen(
                     } else {
                         item { SummaryCard(data) }
                         if (today.isToday && data.hasWatch && !data.watch.on) item { WatchCard(data) }
-                        if (today.isToday && data.problems.isNotEmpty()) item {
-                            ProblemsCard(data.problems) { spec ->
-                                val api = session.api
-                                if (api != null) scope.launch { today.retryProblem(api, spec, messageFor) }
-                            }
+                        val problems = today.visibleProblems(data.problems)
+                        if (today.isToday && problems.isNotEmpty()) item {
+                            ProblemsCard(
+                                problems = problems,
+                                onRetry = { spec ->
+                                    val api = session.api
+                                    if (api != null) scope.launch { today.retryProblem(api, spec, messageFor) }
+                                },
+                                onDismiss = { problem ->
+                                    val api = session.api
+                                    if (api != null) scope.launch {
+                                        today.dismissProblem(api, problem, messageFor)
+                                    }
+                                }
+                            )
                         }
                         if (today.isToday && data.unknown.isNotEmpty()) item { UnknownCard(data.unknown) }
                         if (today.isToday && data.reviewCount > 0) item { ReviewCard(data.reviewCount, onOpenReview) }
+                        if (today.archivedCount > 0) item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenFailures() }
+                                    .padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "فشل القراءة (${today.archivedCount})",
+                                    style = txt(12f, FontWeight.Bold, Ph.accent)
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Text("افتح", style = txt(11.5f, FontWeight.Bold, Ph.muted))
+                            }
+                        }
 
                         if (data.invoices.isEmpty()) {
                             item {
@@ -446,7 +475,11 @@ private fun WatchCard(data: TodayData) {
 }
 
 @Composable
-private fun ProblemsCard(problems: List<TodayProblem>, onRetry: (RetrySpec) -> Unit) {
+private fun ProblemsCard(
+    problems: List<TodayProblem>,
+    onRetry: (RetrySpec) -> Unit,
+    onDismiss: (TodayProblem) -> Unit
+) {
     Card {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -464,7 +497,28 @@ private fun ProblemsCard(problems: List<TodayProblem>, onRetry: (RetrySpec) -> U
                         .background(Ph.warnBG)
                         .padding(9.dp)
                 ) {
-                    Text(problem.file, style = txt(12.5f, FontWeight.Bold, Ph.ink), maxLines = 2)
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(
+                            problem.file,
+                            style = txt(12.5f, FontWeight.Bold, Ph.ink),
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onDismiss(problem) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "شيل",
+                                tint = Ph.muted,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
                     if (problem.company.isNotEmpty()) {
                         Text(problem.company, style = txt(11f, FontWeight.Normal, Ph.muted))
                     }

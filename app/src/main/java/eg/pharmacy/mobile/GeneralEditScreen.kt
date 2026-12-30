@@ -60,6 +60,10 @@ fun GeneralEditScreen(
     /** بوابة «راجع قبل الطباعة» */
     var printGate by remember { mutableStateOf<PrintReviewGate?>(null) }
     var printGateAsk by remember { mutableStateOf(true) }
+    /** الموافقة على التكرار اللي كانت مع الطلب اللي وقف على بوابة المراجعة */
+    var printGateDup by remember { mutableStateOf(false) }
+    /** الموافقة على الطباعة اللي كانت مع الطلب اللي وقف على حارس التكرار */
+    var duplicateConfirmPrint by remember { mutableStateOf(false) }
 
     fun load(force: Boolean) {
         val api = session.api ?: return
@@ -135,6 +139,7 @@ fun GeneralEditScreen(
                 if (e.code == "review_confirm") {
                     printGate = PrintReviewGate.from(e.payload)
                     printGateAsk = doPrint
+                    printGateDup = confirmDuplicate
                     haptics.tap()
                     return@launch
                 }
@@ -144,6 +149,7 @@ fun GeneralEditScreen(
                     duplicate = DuplicateInfo.from(e.payload?.optJSONObject("duplicate"))
                         ?: DuplicateInfo("", 0, "", "")
                     duplicatePrint = doPrint
+                    duplicateConfirmPrint = confirmPrint
                     haptics.tap()
                     return@launch
                 }
@@ -282,7 +288,7 @@ fun GeneralEditScreen(
             gate = gate,
             onConfirm = {
                 printGate = null
-                submit(printGateAsk, confirmPrint = true)
+                submit(printGateAsk, confirmDuplicate = printGateDup, confirmPrint = true)
             },
             onDismiss = { printGate = null }
         )
@@ -299,7 +305,7 @@ fun GeneralEditScreen(
             dismissText = "سيبها",
             onConfirm = {
                 duplicate = null
-                submit(duplicatePrint, confirmDuplicate = true)
+                submit(duplicatePrint, confirmDuplicate = true, confirmPrint = duplicateConfirmPrint)
             },
             onDismiss = { duplicate = null }
         )

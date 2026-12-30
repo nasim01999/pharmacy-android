@@ -171,10 +171,14 @@ private fun MainTabs(
                 composable("today") {
                     TodayScreen(session, today, invoices, onOpenInvoice = { number ->
                         nav.navigate("invoice/$number")
-                    }, onOpenReview = { nav.navigate("review") })
+                    }, onOpenReview = { nav.navigate("review") },
+                        onOpenFailures = { nav.navigate("failures") })
                 }
                 composable("review") {
                     ReviewScreen(session, onBack = { nav.popBackStack() })
+                }
+                composable("failures") {
+                    FailuresScreen(session, today, onBack = { nav.popBackStack() })
                 }
                 composable("memos") {
                     MemosScreen(

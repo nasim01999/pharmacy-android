@@ -393,3 +393,24 @@ suspend fun ApiClient.retryFailed(spec: RetrySpec): String {
     val data = call(path, method = "POST", body = body)
     return Json.str(data.opt("message"))
 }
+
+// MARK: - أرشيف «فشل القراءة» (البرنامج 1.1.34+)
+
+/** شيل فشل أو رجّعه. الـ id هو الحاكم لو موجود، وإلا المسار */
+suspend fun ApiClient.dismissFailure(id: String, path: String, dismissed: Boolean = true) {
+    val body = JSONObject()
+    if (id.isNotEmpty()) {
+        // الـ id بيتبعت نص دايمًا (SHA-1 أو "<time>|<path>") عشان مقارنة السيرفر تفضل مطابقة
+        body.put("id", id)
+    } else {
+        body.put("path", path)
+    }
+    body.put("dismissed", dismissed)
+    call("/api/auto/dismiss", method = "POST", body = body)
+}
+
+/** قايمة اللي اتشال، الأحدث الأول */
+suspend fun ApiClient.dismissedFailures(limit: Int = 200): List<TodayProblem> {
+    val data = call("/api/auto/dismissed", query = mapOf("limit" to limit.toString()))
+    return Json.list(data.opt("items")).map { TodayProblem.from(it) }.filter { it.file.isNotEmpty() }
+}

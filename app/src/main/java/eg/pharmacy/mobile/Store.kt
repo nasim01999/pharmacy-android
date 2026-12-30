@@ -247,6 +247,74 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     var guard by mutableStateOf<GuardAlert?>(null)
     /** نتيجة «جرّب تاني» على ملف/فاتورة فشلت */
     var retryNote by mutableStateOf<String?>(null)
+
+    // MARK: - أرشيف «فشل القراءة» (على الكمبيوتر)
+
+    /** مفاتيح اللي اتشال في الجلسة دي (عشان يختفي على طول قبل ما الكمبيوتر يرد) */
+    var dismissedProblems by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** اللي في الأرشيف على الكمبيوتر */
+    var archived by mutableStateOf<List<TodayProblem>>(emptyList())
+        private set
+
+    /** مفتاح الفشل: معرّف الكمبيوتر لو موجود، وإلا اسم الملف + الوقت + السبب */
+    fun problemKey(problem: TodayProblem): String = problem.key
+
+    fun isProblemDismissed(problem: TodayProblem): Boolean =
+        dismissedProblems.contains(problemKey(problem))
+
+    fun visibleProblems(list: List<TodayProblem>): List<TodayProblem> =
+        list.filter { !isProblemDismissed(it) }
+
+    /** بيشيل الفشل من «اليوم» ويحفظه في أرشيف الكمبيوتر */
+    suspend fun dismissProblem(api: ApiClient, problem: TodayProblem, messageFor: (Throwable) -> String) {
+        if (!problem.canDismiss) {
+            retryNote = "الكمبيوتر مابعتش معرّف السطر ده. حدّث البرنامج على الكمبيوتر."
+            return
+        }
+        val key = problemKey(problem)
+        val before = dismissedProblems
+        dismissedProblems = dismissedProblems + key
+        try {
+            api.dismissFailure(problem.id, problem.path, dismissed = true)
+            loadArchived(api)
+        } catch (e: Exception) {
+            dismissedProblems = before
+            retryNote = messageFor(e)
+        }
+    }
+
+    /** رجّع فشل من الأرشيف لشاشة اليوم */
+    suspend fun restoreProblem(api: ApiClient, problem: TodayProblem, messageFor: (Throwable) -> String) {
+        try {
+            api.dismissFailure(problem.id, problem.path, dismissed = false)
+            dismissedProblems = dismissedProblems - problemKey(problem)
+            loadArchived(api)
+        } catch (e: Exception) {
+            retryNote = messageFor(e)
+        }
+    }
+
+    /** قايمة الأرشيف من الكمبيوتر (لو الكمبيوتر مش عارفها، بنسكت) */
+    suspend fun loadArchived(api: ApiClient) {
+        try {
+            val list = api.dismissedFailures()
+            archived = list
+            // اللي في الأرشيف مش بيظهر في اليوم (والرجوع بيشيله من القايمة دي)
+            dismissedProblems = dismissedProblems + list.map { problemKey(it) }
+        } catch (e: Exception) {
+            // نسخة قديمة من البرنامج: مفيش أرشيف
+        }
+    }
+
+    /** عدد اللي في الأرشيف: من عدّاد الكمبيوتر، ولو مش موجود من القايمة */
+    val archivedCount: Int
+        get() {
+            val data = data
+            val counters = (data?.problemsDismissed ?: 0) + (data?.unknownDismissed ?: 0)
+            return if (counters > 0) counters else archived.size
+        }
     var retrying by mutableStateOf(false)
         private set
 
