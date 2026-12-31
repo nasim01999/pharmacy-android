@@ -351,7 +351,7 @@ fun Banner(kind: BannerKind = BannerKind.INFO, text: String, modifier: Modifier 
         BannerKind.OK -> Ph.goodBG to Ph.good
         BannerKind.WARN -> Ph.warnBG to Ph.warn
         BannerKind.BAD -> Ph.badBG to Ph.bad
-        BannerKind.INFO -> Ph.soft to Ph.ink
+        BannerKind.INFO -> Ph.surface to Ph.ink
     }
     Row(
         modifier = modifier
@@ -659,7 +659,7 @@ fun ScreenHeader(
     leading: @Composable () -> Unit = {},
     trailing: @Composable () -> Unit = {}
 ) {
-    Column(Modifier.fillMaxWidth().background(Ph.bg)) {
+    Column(Modifier.fillMaxWidth().background(Ph.surface)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

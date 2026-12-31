@@ -11,9 +11,24 @@ android {
         applicationId = "eg.pharmacy.mobile"
         minSdk = 26
         targetSdk = 34
-        // رقم البناء بييجي من GitHub Actions (رقم الـ Run)، عشان تعرف أنهي نسخة متثبتة عندك.
-        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = "2.4.1"
+        // رقم ثابت بيكبر مع كل نسخة: major*10000 + minor*100 + patch.
+        // التحديث من جوه التطبيق بيقارن الرقم ده، فلازم يزيد كل نسخة.
+        versionCode = 20600
+        versionName = "2.6"
+    }
+
+    signingConfigs {
+        // التوقيع بييجي من GitHub Secrets وقت البناء. من غيرهم الإصدار بيطلع من غير توقيع
+        // (بيتبني عادي، بس مش هيتثبت على الموبايل).
+        create("release") {
+            val storePath = System.getenv("ANDROID_KEYSTORE_FILE")
+            if (!storePath.isNullOrEmpty()) {
+                storeFile = file(storePath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "pharmacy"
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -22,6 +37,7 @@ android {
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

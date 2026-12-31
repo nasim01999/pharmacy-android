@@ -258,6 +258,10 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     var archived by mutableStateOf<List<TodayProblem>>(emptyList())
         private set
 
+    /** قايمة الأرشيف اتقرت مرة على الأقل: بعدها القايمة هي المصدر مش عدّاد اليوم */
+    var archivedLoaded by mutableStateOf(false)
+        private set
+
     /** مفتاح الفشل: معرّف الكمبيوتر لو موجود، وإلا اسم الملف + الوقت + السبب */
     fun problemKey(problem: TodayProblem): String = problem.key
 
@@ -301,6 +305,7 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val list = api.dismissedFailures()
             archived = list
+            archivedLoaded = true
             // اللي في الأرشيف مش بيظهر في اليوم (والرجوع بيشيله من القايمة دي)
             dismissedProblems = dismissedProblems + list.map { problemKey(it) }
         } catch (e: Exception) {
@@ -308,12 +313,12 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** عدد اللي في الأرشيف: من عدّاد الكمبيوتر، ولو مش موجود من القايمة */
+    /** عدد اللي في الأرشيف: القايمة لو اتقرت، وإلا عدّادات اليوم */
     val archivedCount: Int
         get() {
+            if (archivedLoaded) return archived.size
             val data = data
-            val counters = (data?.problemsDismissed ?: 0) + (data?.unknownDismissed ?: 0)
-            return if (counters > 0) counters else archived.size
+            return (data?.problemsDismissed ?: 0) + (data?.unknownDismissed ?: 0)
         }
     var retrying by mutableStateOf(false)
         private set

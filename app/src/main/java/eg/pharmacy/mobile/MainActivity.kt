@@ -132,7 +132,7 @@ private fun MainTabs(
         containerColor = Ph.bg,
         bottomBar = {
             if (showBar) {
-                NavigationBar(containerColor = Ph.card) {
+                NavigationBar(containerColor = Ph.surface) {
                     if (allowToday) {
                         NavigationBarItem(
                             selected = route == "today",
